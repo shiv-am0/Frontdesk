@@ -65,3 +65,9 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 - **Decision:** The product, package, database, test database and Docker project are all named `frontdesk`. The company name from the brief appears nowhere in the repo, UI or bot replies.
 - **Alternatives:** Saathi, Kite, Relay; keeping a company prefix such as `<company>-frontdesk`.
 - **Reason:** A front desk greets newcomers and handles complaints: the bot's two jobs. A neutral name keeps the project standalone.
+
+## 2026-12-23: GitHub Actions CI on every PR and push to main
+
+- **Decision:** One job on `ubuntu-latest` with Node 24: `npm ci`, lint, typecheck, unit tests, DB tests against a `postgres:18-alpine` service container, then `npm run build`. Actions are pinned to full commit SHAs, the token is read-only, and a newer push cancels the older run on the same branch. `typecheck` now runs `next typegen` first, because `LayoutProps` and other route types only exist after generation, so `tsc` failed on a clean checkout.
+- **Alternatives:** Separate parallel jobs per check (faster wall-clock, but each repeats `npm ci`); running Postgres via `docker compose` in CI (one more moving part than a service container).
+- **Reason:** One job is simple to read and fast enough for a project this size. The build step runs without `DATABASE_URL` to prove the build never needs a database. npm 11 warns that esbuild's postinstall script is not in `allowScripts`; we did not approve it, because esbuild's platform binary arrives as an optional dependency and drizzle-kit and Vitest work without the script.
