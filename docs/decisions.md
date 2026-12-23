@@ -71,3 +71,25 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 - **Decision:** One job on `ubuntu-latest` with Node 24: `npm ci`, lint, typecheck, unit tests, DB tests against a `postgres:18-alpine` service container, then `npm run build`. Actions are pinned to full commit SHAs, the token is read-only, and a newer push cancels the older run on the same branch. `typecheck` now runs `next typegen` first, because `LayoutProps` and other route types only exist after generation, so `tsc` failed on a clean checkout.
 - **Alternatives:** Separate parallel jobs per check (faster wall-clock, but each repeats `npm ci`); running Postgres via `docker compose` in CI (one more moving part than a service container).
 - **Reason:** One job is simple to read and fast enough for a project this size. The build step runs without `DATABASE_URL` to prove the build never needs a database. npm 11 warns that esbuild's postinstall script is not in `allowScripts`; we did not approve it, because esbuild's platform binary arrives as an optional dependency and drizzle-kit and Vitest work without the script.
+## 2026-12-23: shadcn/ui with its default `base-nova` preset
+
+- **Decision:** UI built from shadcn components (shadcn 4.24.1, `base-nova`: Base UI primitives, Tailwind v4). Its `cn` helper package (from the shadcn-ui org) replaces `clsx` + `tailwind-merge`. All versions pinned.
+- **Alternatives:** The `radix` base; hand-written Tailwind components.
+- **Reason:** User asked for shadcn. The default preset is the maintained path. Note: Base UI uses a `render` prop instead of Radix's `asChild`.
+
+## 2026-12-23: "New chat" always starts a new conversation
+
+- **Decision:** Starting a chat with a known phone reuses the contact but creates a new conversation. Old conversations stay in the sidebar.
+- **Alternatives:** One endless thread per phone, like WhatsApp.
+- **Reason:** The brief scopes ticket de-duplication to "one conversation". An endless thread would merge a learner's unrelated problems months apart into one ticket. Contact details still carry over, so nothing is asked twice.
+
+## 2026-12-23: Phone numbers without a country code are Indian
+
+- **Decision:** `normalizePhone` turns local forms (`98000 00001`, `09800000001`, `919800000001`) into `+919800000001`; numbers with `+` or `00` are taken as international. `+91` numbers must be valid Indian mobiles.
+- **Alternatives:** `libphonenumber-js` (full worldwide rules, ~150 KB).
+- **Reason:** The learners are in India; a 30-line function covers it with tests and no dependency. Revisit if other countries matter.
+
+## 2026-12-23: Message order and duplicate sends
+
+- **Decision:** `messages.seq` (identity column) orders messages. `bot_decisions.reply_message_id` links each user message to its reply. Each turn locks the conversation row (`SELECT ... FOR UPDATE`), and a repeated `clientMessageId` returns the stored reply with `duplicate: true`.
+- **Reason:** `now()` is fixed for a whole transaction, so a message and its reply had identical `created_at`. The lock stops two messages in one chat from interleaving; verified with 5 simultaneous requests.
