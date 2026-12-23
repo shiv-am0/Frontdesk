@@ -30,3 +30,32 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 
 - **Decision:** `drizzle/0000_init.sql` is an intentionally empty migration.
 - **Reason:** `drizzle-kit migrate` exits with code 1 and no message when no migrations folder exists. The baseline makes `db:migrate` work on a fresh checkout before the first real table exists.
+
+## 2026-12-23: Data rules enforced by database constraints
+
+- **Decision:** Duplicate and completeness rules are DB constraints, each with an explicit name: `leads_contact_program_uq`, `tickets_conversation_category_uq`, `messages_conversation_client_message_uq`, `contacts_phone_e164`, `contacts_enrollment_complete`, and NOT NULL on every lead field.
+- **Alternatives:** App-level checks only ("select, then insert if missing").
+- **Reason:** App-level checks race: two requests can both see "no lead yet" and both insert. A constraint cannot be bypassed by a bug or a race. App code will still check first to give a friendly reply.
+
+## 2026-12-23: "Same issue" = same ticket category in the same conversation
+
+- **Decision:** `UNIQUE(conversation_id, category)` on tickets. A later message about the same category updates the existing ticket.
+- **Alternatives:** Let the LLM judge whether two messages describe the same issue.
+- **Reason:** The brief wants the create-vs-update rule in code. A category match is deterministic and enforceable by the DB. Trade-off: two unrelated "other" issues in one conversation merge into one ticket.
+
+## 2026-12-23: Collected details live on the contact
+
+- **Decision:** Name, email, experience, current position and interested program are stored on `contacts`. A lead row is a complete snapshot copied from the contact.
+- **Alternatives:** Store a draft lead per conversation.
+- **Reason:** "Never ask twice" and "nudges reuse what we know" then work across conversations with no extra logic.
+
+## 2026-12-23: Seed runs on Node's built-in TypeScript support; package is ESM
+
+- **Decision:** `npm run db:seed` = `node src/db/seed.ts` (Node >= 24 strips types natively). `package.json` has `"type": "module"`.
+- **Alternatives:** Add `tsx` as a dev dependency.
+- **Reason:** No new dependency. Cost: the seed uses relative `.ts` imports (`allowImportingTsExtensions` in tsconfig) instead of the `@/` alias.
+
+## 2026-12-23: DB tests use a separate `_test` database and per-test rollback
+
+- **Decision:** `npm run test:db` creates and migrates `frontdesk_test`, runs each test in a transaction that is always rolled back, and refuses any database whose name does not end in `_test`.
+- **Reason:** Real constraint behaviour can only be tested against real Postgres. Rollback keeps tests isolated and parallel-safe; the name guard prevents wiping dev data by mistake.

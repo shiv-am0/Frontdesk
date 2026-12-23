@@ -11,7 +11,14 @@ Next.js 16 (App Router, `src/`, Cache Components on) + TypeScript, PostgreSQL 18
 - `docker compose up -d --wait`: start local Postgres
 - `npm run dev`: app on http://localhost:3000 (health: `/api/health`)
 - `npm run db:generate` then `npm run db:migrate`: create and apply a migration after editing `src/db/schema.ts`
-- `npm run lint`, `npm run typecheck`, `npm run test`: run all three before calling a slice done
+- `npm run db:seed`: idempotent seed (programs + test contacts), runs on Node's native TS support
+- `npm run lint`, `npm run typecheck`, `npm run test`, `npm run test:db`: run all four before calling a slice done
+- DB tests (`*.db.test.ts`) use `withRollback` from `src/test/db.ts` and the `frontdesk_test` database; assert constraint names, not just error codes
+
+## Layout
+- `src/db/schema.ts`: tables + DB constraints (source of truth for data rules)
+- `src/db/seed.ts`: seed data; uses relative `.ts` imports, not `@/`, because it runs outside Next.js
+- `drizzle/`: generated SQL migrations (commit them; never edit an applied one)
 
 ## Rules
 - The LLM only extracts intent and details. Business rules and all DB writes live in code; the LLM never triggers a write.

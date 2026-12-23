@@ -8,6 +8,25 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    projects: [
+      {
+        // Fast tests with no database: `npm run test`
+        extends: true,
+        test: {
+          name: "unit",
+          include: ["src/**/*.test.ts"],
+          exclude: ["src/**/*.db.test.ts"],
+        },
+      },
+      {
+        // Real Postgres (needs `docker compose up`): `npm run test:db`
+        extends: true,
+        test: {
+          name: "db",
+          include: ["src/**/*.db.test.ts"],
+          globalSetup: ["src/test/db-global-setup.ts"],
+        },
+      },
+    ],
   },
 });

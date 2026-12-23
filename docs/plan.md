@@ -38,8 +38,8 @@ The LLM never triggers writes directly. Enrollment and opt-out status come only 
 ## Data model (draft)
 
 - `programs`: fixed list (PM, Data Analytics, Backend Engineering, ...)
-- `contacts`: phone (unique, normalized), name, email, years_experience, current_role, enrolled program + cohort, not_interested flag
-- `conversations`: contact, origin (inbound | nudge), current flow
+- `contacts`: phone (unique, E.164), full_name, email, years_experience, current_position (`current_role` is reserved in SQL), interested program, enrolled program + cohort, not_interested_at
+- `conversations`: contact, origin (inbound | nudge). Flow-state columns arrive with the slices that need them.
 - `messages`: conversation, role, content, client message id (idempotency)
 - `bot_decisions`: message, intent, extracted JSON, action, model, latency, tokens, error
 - `leads`: UNIQUE(contact_id, program_id)
@@ -67,8 +67,8 @@ Each turn locks the conversation row so concurrent messages cannot race.
 
 | # | Slice | Done when |
 |---|---|---|
-| 0 | Scaffold: Next.js + TS, Postgres in Docker Compose, ORM + migrations, lint/typecheck/test scripts, CLAUDE.md | dev server runs, DB migrates, empty test suite passes |
-| 1 | Schema + seed (programs, enrolled learners, past visitors) | seed runs on a fresh DB |
+| 0 ✅ | Scaffold: Next.js + TS, Postgres in Docker Compose, ORM + migrations, lint/typecheck/test scripts, CLAUDE.md | dev server runs, DB migrates, empty test suite passes |
+| 1 ✅ | Schema + seed (programs, enrolled learners, past visitors) | seed runs on a fresh DB |
 | 2 | Chat UI + API with echo bot; phone entry; new conversation | can chat as different people |
 | 3 | OpenRouter client: BYOK, timeout, retry, zod validation, decision log, fallback | failures give a safe reply; decisions logged |
 | 4 | Lead flow + unit tests (mocked LLM) | complete leads, no duplicates |

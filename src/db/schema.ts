@@ -1,3 +1,226 @@
-// Drizzle table definitions. Tables are added in Slice 1 (contacts, programs,
-// conversations, messages, bot_decisions, leads, tickets).
-export {};
+import { sql } from "drizzle-orm";
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+// Rules that must never break are enforced here, in the database, so that a bug
+// in application code cannot create bad data. Columns that later slices need
+// (conversation flow state, nudge tracking) are added by those slices' migrations.
+
+const createdAt = () =>
+  timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
+
+// ---------- enums ----------
+
+export const conversationOrigin = pgEnum("conversation_origin", ["inbound", "nudge"]);
+export const messageRole = pgEnum("message_role", ["user", "bot"]);
+export const ticketCategory = pgEnum("ticket_category", [
+  "login",
+  "payment",
+  "recording",
+  "other",
+]);
+export const ticketStatus = pgEnum("ticket_status", ["open", "resolved"]);
+
+// ---------- tables ----------
+
+/** Programs on offer. The LLM's "PM course" must map to one of these rows. */
+export const programs = pgTable("programs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  createdAt: createdAt(),
+});
+
+/**
+ * A person, identified by phone number (like WhatsApp).
+ * Details collected in chat live here so they are never asked for twice,
+ * even across conversations.
+ */
+export const contacts = pgTable(
+  "contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // E.164 format, e.g. +919812345678. Normalized by app code before insert.
+    phone: text("phone").notNull().unique(),
+    fullName: text("full_name"),
+    email: text("email"),
+    // numeric(3,1): allows answers like 2.5 years.
+    yearsExperience: numeric("years_experience", { precision: 3, scale: 1, mode: "number" }),
+    // "current_role" is a reserved word in SQL, so the column is named current_position.
+    currentPosition: text("current_position"),
+    // Program the person most recently showed interest in (used by nudges).
+    interestedProgramId: integer("interested_program_id").references(() => programs.id),
+    // Enrolled learner = both set. Only seed data / admins set these, never the bot.
+    enrolledProgramId: integer("enrolled_program_id").references(() => programs.id),
+    enrolledCohort: text("enrolled_cohort"),
+    // Set when the person says no / asks not to be contacted. Never nudge them again.
+    notInterestedAt: timestamp("not_interested_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("contacts_phone_e164", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`),
+    check(
+      "contacts_years_experience_range",
+      sql`${t.yearsExperience} >= 0 AND ${t.yearsExperience} <= 60`,
+    ),
+    // Enrollment is all-or-nothing: a program without a cohort (or vice versa) is invalid.
+    check(
+      "contacts_enrollment_complete",
+      sql`(${t.enrolledProgramId} IS NULL) = (${t.enrolledCohort} IS NULL)`,
+    ),
+  ],
+);
+
+/** One chat thread with a contact. */
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id),
+    origin: conversationOrigin("origin").notNull().default("inbound"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("conversations_contact_id_idx").on(t.contactId)],
+);
+
+/** Every chat message, from the person ("user") or the bot. */
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    role: messageRole("role").notNull(),
+    content: text("content").notNull(),
+    // Sent by the browser with each user message. If the same message is
+    // submitted twice (double click, retry), the unique constraint below rejects it.
+    clientMessageId: uuid("client_message_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("messages_conversation_created_idx").on(t.conversationId, t.createdAt),
+    // NULLs are distinct in Postgres, so bot messages (no client id) never clash.
+    unique("messages_conversation_client_message_uq").on(
+      t.conversationId,
+      t.clientMessageId,
+    ),
+    check("messages_content_not_blank", sql`length(btrim(${t.content})) > 0`),
+  ],
+);
+
+/**
+ * Debug log: what the bot understood and did for one user message.
+ * Written even when the LLM fails, so every turn can be inspected later.
+ */
+export const botDecisions = pgTable(
+  "bot_decisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    // The user message this decision reacted to: exactly one decision per message.
+    messageId: uuid("message_id")
+      .notNull()
+      .unique()
+      .references(() => messages.id),
+    intent: text("intent"), // null when the LLM call failed
+    extracted: jsonb("extracted").notNull().default({}),
+    action: text("action").notNull(),
+    model: text("model"),
+    latencyMs: integer("latency_ms"),
+    promptTokens: integer("prompt_tokens"),
+    completionTokens: integer("completion_tokens"),
+    rawLlmOutput: text("raw_llm_output"),
+    error: text("error"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("bot_decisions_conversation_id_idx").on(t.conversationId)],
+);
+
+/**
+ * A complete lead for the sales team. Every field is NOT NULL, so an
+ * incomplete lead cannot exist. Values are copied from the contact at creation.
+ */
+export const leads = pgTable(
+  "leads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id),
+    programId: integer("program_id")
+      .notNull()
+      .references(() => programs.id),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    fullName: text("full_name").notNull(),
+    email: text("email").notNull(),
+    phone: text("phone").notNull(),
+    yearsExperience: numeric("years_experience", {
+      precision: 3,
+      scale: 1,
+      mode: "number",
+    }).notNull(),
+    currentPosition: text("current_position").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // Brief: the same contact must not have two leads for the same program.
+    unique("leads_contact_program_uq").on(t.contactId, t.programId),
+    check("leads_years_experience_range", sql`${t.yearsExperience} >= 0 AND ${t.yearsExperience} <= 60`),
+  ],
+);
+
+/** A support ticket for an enrolled learner's problem. */
+export const tickets = pgTable(
+  "tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Short human-friendly number shown to the learner as "TKT-1001".
+    ticketNumber: integer("ticket_number")
+      .notNull()
+      .unique()
+      .generatedAlwaysAsIdentity({ startWith: 1001 }),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    category: ticketCategory("category").notNull(),
+    summary: text("summary").notNull(),
+    details: text("details").notNull().default(""),
+    status: ticketStatus("status").notNull().default("open"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // "Same issue in one conversation" = same category in the same conversation.
+    // A second message about it updates this ticket instead of creating another.
+    unique("tickets_conversation_category_uq").on(t.conversationId, t.category),
+    index("tickets_contact_id_idx").on(t.contactId),
+  ],
+);
