@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   check,
   index,
   integer,
@@ -116,10 +117,14 @@ export const messages = pgTable(
     // Sent by the browser with each user message. If the same message is
     // submitted twice (double click, retry), the unique constraint below rejects it.
     clientMessageId: uuid("client_message_id"),
+    // Display order. created_at can't be used: now() returns the transaction's
+    // start time, so a user message and the bot reply saved in the same
+    // transaction get identical timestamps. An identity column always increases.
+    seq: bigint("seq", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
     createdAt: createdAt(),
   },
   (t) => [
-    index("messages_conversation_created_idx").on(t.conversationId, t.createdAt),
+    index("messages_conversation_seq_idx").on(t.conversationId, t.seq),
     // NULLs are distinct in Postgres, so bot messages (no client id) never clash.
     unique("messages_conversation_client_message_uq").on(
       t.conversationId,
@@ -143,6 +148,11 @@ export const botDecisions = pgTable(
     // The user message this decision reacted to: exactly one decision per message.
     messageId: uuid("message_id")
       .notNull()
+      .unique()
+      .references(() => messages.id),
+    // The bot message sent in reply. Also lets a double-submitted message
+    // return the original reply instead of generating a new one.
+    replyMessageId: uuid("reply_message_id")
       .unique()
       .references(() => messages.id),
     intent: text("intent"), // null when the LLM call failed

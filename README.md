@@ -22,6 +22,25 @@ npm run dev
 
 Open http://localhost:3000. Health check: http://localhost:3000/api/health
 
+## Using the app
+
+1. Click **New chat** and enter a phone number (any format: `98000 00001`, `+91-98000-00001`, `09800000001`). The bot identifies people by phone number, like WhatsApp.
+2. Type a message and press Enter.
+3. Click a chat in the left list to switch between people.
+
+Until the AI arrives (Slice 3), the bot echoes your message back.
+
+## API
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/conversations?limit=50` | | Recent chats, newest first |
+| POST | `/api/conversations` | `{ "phone": "9800000001" }` | New chat (201) |
+| GET | `/api/conversations/:id` | | Contact + all messages |
+| POST | `/api/conversations/:id/messages` | `{ "clientMessageId": "<uuid>", "text": "Hi" }` | `{ userMessage, botMessage, duplicate }`: 201 new, 200 if that `clientMessageId` was already handled |
+
+Errors always look like `{ "error": { "code": "invalid_request", "message": "..." } }`, and every response has an `x-request-id` header that matches the server log.
+
 ## Seed data
 
 `npm run db:seed` is safe to re-run; it resets the seeded contacts to this state. Use these phone numbers to start chats:

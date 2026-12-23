@@ -19,6 +19,11 @@ Next.js 16 (App Router, `src/`, Cache Components on) + TypeScript, PostgreSQL 18
 - `src/db/schema.ts`: tables + DB constraints (source of truth for data rules)
 - `src/db/seed.ts`: seed data; uses relative `.ts` imports, not `@/`, because it runs outside Next.js
 - `drizzle/`: generated SQL migrations (commit them; never edit an applied one)
+- `src/server/`: server-only logic. `chat/service.ts` = use cases (take a `DbExecutor` so DB tests can roll back); `chat/bot.ts` = reply decision (echo until Slice 3); `http.ts` = route helpers; `errors.ts` = AppError types
+- `src/app/api/`: thin route handlers: validate with zod, call the service, wrap in `handleRoute`
+- `src/lib/chat/contracts.ts`: request schemas + response types shared by API and UI
+- `src/components/ui/`: shadcn components (base-nova preset, Base UI underneath). Add more with `npx shadcn@4.24.1 add <name>`; don't hand-edit unless needed
+- `src/components/chat/`: chat UI (client components)
 
 ## Rules
 - The LLM only extracts intent and details. Business rules and all DB writes live in code; the LLM never triggers a write.
@@ -28,6 +33,9 @@ Next.js 16 (App Router, `src/`, Cache Components on) + TypeScript, PostgreSQL 18
 - Validate every boundary with zod: request bodies, LLM output, env vars.
 - Never log or persist the user's OpenRouter key (BYOK) or any secret.
 - GET route handlers that touch the DB call `await connection()` first (Cache Components).
+- Pages that read dynamic `params` wrap them in `<Suspense>` (Cache Components).
+- Base UI `render` prop: a `Button` that renders a `<Link>` needs `nativeButton={false}`.
+- Order messages by `messages.seq`, never `created_at` (same timestamp within a transaction).
 - Read `node_modules/next/dist/docs/` before using a Next.js API you are unsure of.
 - Record meaningful decisions in `docs/decisions.md`.
 - The product name is Frontdesk. Never use the company name from the brief in code, docs, UI, seed data or bot replies.

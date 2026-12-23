@@ -69,7 +69,7 @@ Each turn locks the conversation row so concurrent messages cannot race.
 |---|---|---|
 | 0 ✅ | Scaffold: Next.js + TS, Postgres in Docker Compose, ORM + migrations, lint/typecheck/test scripts, CLAUDE.md | dev server runs, DB migrates, empty test suite passes |
 | 1 ✅ | Schema + seed (programs, enrolled learners, past visitors) | seed runs on a fresh DB |
-| 2 | Chat UI + API with echo bot; phone entry; new conversation | can chat as different people |
+| 2 ✅ | Chat UI + API with echo bot; phone entry; new conversation | can chat as different people |
 | 3 | OpenRouter client: BYOK, timeout, retry, zod validation, decision log, fallback | failures give a safe reply; decisions logged |
 | 4 | Lead flow + unit tests (mocked LLM) | complete leads, no duplicates |
 | 5 | Ticket flow + unit tests | ticket ID in reply; later context updates it |

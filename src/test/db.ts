@@ -3,11 +3,12 @@
  * always rolled back, so tests never leave data behind and can run in parallel.
  */
 import { randomInt, randomUUID } from "node:crypto";
+import { TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { afterAll, inject } from "vitest";
 
-import type { Database } from "@/db";
+import type { DbExecutor } from "@/db";
 import * as schema from "@/db/schema";
 
 /** Postgres error codes we assert on. */
@@ -18,16 +19,22 @@ export const PG = {
 } as const;
 
 const pool = new Pool({ connectionString: inject("testDatabaseUrl"), max: 5 });
+const testDb = drizzle(pool, { schema });
 afterAll(() => pool.end());
 
-export async function withRollback(fn: (db: Database) => Promise<void>): Promise<void> {
-  const client = await pool.connect();
+/**
+ * Runs `fn` inside a Drizzle transaction and then rolls it back.
+ * Code under test that opens its own `db.transaction(...)` gets a savepoint
+ * inside this outer transaction, so its writes are rolled back too.
+ */
+export async function withRollback(fn: (db: DbExecutor) => Promise<void>): Promise<void> {
   try {
-    await client.query("BEGIN");
-    await fn(drizzle(client, { schema }));
-  } finally {
-    await client.query("ROLLBACK");
-    client.release();
+    await testDb.transaction(async (tx) => {
+      await fn(tx);
+      tx.rollback(); // throws TransactionRollbackError, which ends the transaction
+    });
+  } catch (error) {
+    if (!(error instanceof TransactionRollbackError)) throw error;
   }
 }
 
@@ -37,7 +44,7 @@ export function randomPhone(): string {
 }
 
 /** Inserts a program, a contact and a conversation: the minimum most tests need. */
-export async function createConversationFixture(db: Database) {
+export async function createConversationFixture(db: DbExecutor) {
   const [program] = await db
     .insert(schema.programs)
     .values({ slug: `test-${randomUUID()}`, name: "Test Program" })
