@@ -6,6 +6,16 @@ import * as schema from "./schema";
 
 export type Database = NodePgDatabase<typeof schema>;
 
+/** The `tx` object Drizzle passes into `db.transaction(async (tx) => ...)`. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/**
+ * Anything that can run queries: the database or an open transaction.
+ * Service functions accept this so tests can run them inside a transaction
+ * that is rolled back afterwards (nested transactions become savepoints).
+ */
+export type DbExecutor = Database | Transaction;
+
 // In development, Next.js reloads modules on every edit. Keeping the pool on
 // globalThis stops each reload from opening a new pool and leaking connections.
 const globalForDb = globalThis as unknown as { dbPool?: Pool };

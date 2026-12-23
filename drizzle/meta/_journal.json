@@ -15,6 +15,13 @@
       "when": 1798025603876,
       "tag": "0001_core_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798035273946,
+      "tag": "0002_message_order_and_reply",
+      "breakpoints": true
     }
   ]
 }

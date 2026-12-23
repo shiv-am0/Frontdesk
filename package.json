@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run --project unit",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
@@ -17,11 +17,17 @@
     "test:db": "vitest run --project db"
   },
   "dependencies": {
+    "@base-ui/react": "1.10.0",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
     "drizzle-orm": "0.45.4",
+    "lucide-react": "1.96.0",
     "next": "16.5.3",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "shadcn": "4.24.1",
+    "tw-animate-css": "1.5.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
