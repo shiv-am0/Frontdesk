@@ -22,6 +22,13 @@
       "when": 1798035273946,
       "tag": "0002_message_order_and_reply",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798039270117,
+      "tag": "0003_llm_calls",
+      "breakpoints": true
     }
   ]
 }

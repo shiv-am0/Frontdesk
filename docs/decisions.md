@@ -8,7 +8,7 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 - **Alternatives:** FastAPI backend + Next.js frontend (my stronger stack).
 - **Reason:** Matches the brief's preferred stack (Node.js, Next.js, PostgreSQL). One codebase and one deploy; a separate Python service adds hosting and wiring work with no benefit for this task.
 
-## 2026-12-23: LLM extracts, code decides (proposed, not yet confirmed)
+## 2026-12-23: LLM extracts, code decides (confirmed below)
 
 - **Decision:** Each turn = LLM extraction (validated JSON) -> code applies business rules and writes in one transaction -> LLM phrases the reply (fixed fallback text on failure).
 - **Alternatives:** Single LLM call that extracts and writes the reply; LLM tool-calling that creates leads/tickets directly.
@@ -93,3 +93,42 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 
 - **Decision:** `messages.seq` (identity column) orders messages. `bot_decisions.reply_message_id` links each user message to its reply. Each turn locks the conversation row (`SELECT ... FOR UPDATE`), and a repeated `clientMessageId` returns the stored reply with `duplicate: true`.
 - **Reason:** `now()` is fixed for a whole transaction, so a message and its reply had identical `created_at`. The lock stops two messages in one chat from interleaving; verified with 5 simultaneous requests.
+
+## 2026-12-23: Two LLM calls per turn (confirms the earlier proposal)
+
+- **Decision:** Understand (structured JSON) -> decide (code) -> reply (LLM writes the wording for the decided action, canned text on failure). Replaces the "proposed" entry above.
+- **Alternatives:** One call that understands and drafts a reply.
+- **Reason:** User chose this. The reply always matches the code's decision; the LLM never triggers a write. Measured cost: ~1-2.5 s and ~$0.00002-0.00008 extra per turn.
+
+## 2026-12-23: Default model deepseek/deepseek-v4.1-flash-1214, chosen by eval
+
+- **Decision:** Default `OPENROUTER_MODEL` (overridable in `.env`).
+- **Evidence:** `npm run eval`, prompt `understand.v1`, 17 cases:
+  | Model | Runs | Score | Median latency | Cost |
+  |---|---|---|---|---|
+  | deepseek/deepseek-v4.1-flash-1214 | 3 | 100% (141/141) | 1.2 s | $0.0042 |
+  | qwen/qwen4-35b-a3b | 3 | 99.3% (140/141) | 1.6 s | $0.0044 |
+  | z-ai/glm-5.3:free | 1 | 0%: all 17 calls 429 "temporarily rate-limited upstream" | 6.3 s | $0 |
+- **Reason:** Best score, fastest, cheapest paid option. The free model's provider pool was overloaded at test time, which is the reliability risk of free models; a reviewer's key could hit the same.
+
+## 2026-12-23: Plain fetch client for OpenRouter, no SDK
+
+- **Decision:** `src/server/llm/openrouter.ts`, ~250 lines: per-attempt timeout 15 s, 1 retry for 408/429/5xx/network/errors inside a 200 body, honours Retry-After / X-RateLimit-Reset, no retry for 400/401/402/403 or empty output, `require_parameters: true` with structured outputs.
+- **Alternatives:** OpenAI SDK pointed at OpenRouter; Vercel AI SDK.
+- **Reason:** One endpoint, and OpenRouter's error rules (errors inside 200 responses, its rate-limit headers) are explicit in its docs. Owning ~250 tested lines is clearer than configuring an SDK around them.
+
+## 2026-12-23: LLM calls run while the conversation row is locked
+
+- **Decision:** A turn's LLM calls happen inside the transaction holding `SELECT ... FOR UPDATE` on the conversation.
+- **Alternatives:** Save the user message, release the lock, call the LLM, then write in a second transaction with a version check.
+- **Reason:** Simplest way to keep turns in one chat strictly ordered and all-or-nothing. Cost: one pool connection (pool max 10) is held for ~2-5 s per turn, which caps concurrent turns. Fine for this app's scale; revisit if many chats run at once.
+
+## 2026-12-23: LLM calls logged in their own table
+
+- **Decision:** `llm_calls` (one row per call: purpose, prompt version, requested/served model, status, attempts, latency, tokens, cost, generation id, error, raw output), linked to `bot_decisions`. The unused single-call columns on `bot_decisions` were dropped (migration 0003; checked empty first).
+- **Reason:** A turn makes two calls; one row each makes cost, latency and failures inspectable per call. No key and no prompt text are stored.
+
+## 2026-12-23: BYOK key lives in the browser's localStorage
+
+- **Decision:** The visitor's key is saved in localStorage after OpenRouter confirms it (`/api/llm/check-key` -> `GET /api/v1/key`), and sent in an `x-openrouter-key` header with each message. A server key from `.env` is the fallback.
+- **Trade-off:** Any script running on the page could read localStorage (XSS risk). Acceptable for a demo with no third-party scripts; reviewers are advised to use a key with a credit limit. For the public demo, leave the server key empty so visitors must bring their own.

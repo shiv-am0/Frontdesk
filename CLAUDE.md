@@ -19,7 +19,9 @@ Next.js 16 (App Router, `src/`, Cache Components on) + TypeScript, PostgreSQL 18
 - `src/db/schema.ts`: tables + DB constraints (source of truth for data rules)
 - `src/db/seed.ts`: seed data; uses relative `.ts` imports, not `@/`, because it runs outside Next.js
 - `drizzle/`: generated SQL migrations (commit them; never edit an applied one)
-- `src/server/`: server-only logic. `chat/service.ts` = use cases (take a `DbExecutor` so DB tests can roll back); `chat/bot.ts` = reply decision (echo until Slice 3); `http.ts` = route helpers; `errors.ts` = AppError types
+- `src/server/`: server-only logic. `chat/service.ts` = use cases (take a `DbExecutor` + `TurnRunner` so DB tests can roll back and fake the bot); `chat/bot.ts` = one turn: understand -> decide -> reply, never throws for LLM problems; `chat/decide.ts` = business rules (pure); `http.ts` = route helpers; `errors.ts` = AppError types
+- `src/server/llm/`: `openrouter.ts` = fetch client (timeouts, retries, errors in 200 bodies); `understanding.ts` = zod schema of the LLM's answer (JSON Schema generated from it); `prompts/*.vN.ts` = versioned prompts; `steps.ts` = the two LLM calls + llm_calls records
+- `evals/`: `understand.cases.ts` + `npm run eval` (real API calls, never in CI); results in `evals/results/`
 - `src/app/api/`: thin route handlers: validate with zod, call the service, wrap in `handleRoute`
 - `src/lib/chat/contracts.ts`: request schemas + response types shared by API and UI
 - `src/components/ui/`: shadcn components (base-nova preset, Base UI underneath). Add more with `npx shadcn@4.24.1 add <name>`; don't hand-edit unless needed
@@ -31,7 +33,9 @@ Next.js 16 (App Router, `src/`, Cache Components on) + TypeScript, PostgreSQL 18
 - Duplicates are prevented by DB constraints, not only by app checks.
 - Schema changes only via drizzle-kit migrations; review the generated SQL.
 - Validate every boundary with zod: request bodies, LLM output, env vars.
-- Never log or persist the user's OpenRouter key (BYOK) or any secret.
+- Never log or persist the user's OpenRouter key (BYOK) or any secret. Turn logs hold ids, intent, action, model, latency, cost; never message text.
+- Changing a prompt: copy to a new `vN` file, bump the version string, run `npm run eval`, compare with the last saved result.
+- Unit tests never call OpenRouter: pass fake `ClientDeps` (fetch/sleep/now) or a fake `TurnRunner`.
 - GET route handlers that touch the DB call `await connection()` first (Cache Components).
 - Pages that read dynamic `params` wrap them in `<Suspense>` (Cache Components).
 - Base UI `render` prop: a `Button` that renders a `<Link>` needs `nativeButton={false}`.

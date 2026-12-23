@@ -14,7 +14,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          include: ["src/**/*.test.ts"],
+          include: ["src/**/*.test.ts", "evals/**/*.test.ts"],
           exclude: ["src/**/*.db.test.ts"],
         },
       },
@@ -25,6 +25,14 @@ export default defineConfig({
           name: "db",
           include: ["src/**/*.db.test.ts"],
           globalSetup: ["src/test/db-global-setup.ts"],
+        },
+      },
+      {
+        // Real, paid LLM calls: `npm run eval`. Never part of `npm test` or CI.
+        extends: true,
+        test: {
+          name: "eval",
+          include: ["evals/**/*.eval.ts"],
         },
       },
     ],

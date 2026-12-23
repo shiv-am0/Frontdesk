@@ -2,11 +2,15 @@
  * Browser-side calls to the chat API. Turns every failure (network down,
  * 4xx, 5xx) into an ApiError with a message that is safe to show the user.
  */
-import type {
-  ApiErrorBody,
-  ConversationDetail,
-  ConversationSummary,
-  SendMessageResult,
+import { getStoredKey } from "./byok-store";
+import {
+  OPENROUTER_KEY_HEADER,
+  type ApiErrorBody,
+  type ConversationDetail,
+  type ConversationSummary,
+  type KeyCheckResult,
+  type LlmStatus,
+  type SendMessageResult,
 } from "./contracts";
 
 export class ApiError extends Error {
@@ -71,9 +75,23 @@ export const chatApi = {
     return request<SendMessageResult>(`/api/conversations/${encodeURIComponent(id)}/messages`, {
       method: "POST",
       body: JSON.stringify(input),
+      headers: keyHeader(getStoredKey()),
     });
   },
+
+  llmStatus(): Promise<LlmStatus> {
+    return request<LlmStatus>("/api/llm/status");
+  },
+
+  checkKey(key: string): Promise<KeyCheckResult> {
+    return request<KeyCheckResult>("/api/llm/check-key", { method: "POST", headers: keyHeader(key) });
+  },
 };
+
+/** The visitor's own key travels only in this header (BYOK). */
+function keyHeader(key: string | null): Record<string, string> {
+  return key ? { [OPENROUTER_KEY_HEADER]: key } : {};
+}
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";

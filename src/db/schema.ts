@@ -37,6 +37,8 @@ export const ticketCategory = pgEnum("ticket_category", [
   "other",
 ]);
 export const ticketStatus = pgEnum("ticket_status", ["open", "resolved"]);
+export const llmCallPurpose = pgEnum("llm_call_purpose", ["understand", "reply"]);
+export const llmCallStatus = pgEnum("llm_call_status", ["ok", "error"]);
 
 // ---------- tables ----------
 
@@ -158,15 +160,43 @@ export const botDecisions = pgTable(
     intent: text("intent"), // null when the LLM call failed
     extracted: jsonb("extracted").notNull().default({}),
     action: text("action").notNull(),
-    model: text("model"),
-    latencyMs: integer("latency_ms"),
-    promptTokens: integer("prompt_tokens"),
-    completionTokens: integer("completion_tokens"),
-    rawLlmOutput: text("raw_llm_output"),
+    // Short reason when the turn fell back to a safe reply (e.g. "llm_timeout").
     error: text("error"),
     createdAt: createdAt(),
   },
   (t) => [index("bot_decisions_conversation_id_idx").on(t.conversationId)],
+);
+
+/**
+ * One row per LLM request made while handling a turn (one "understand" call and
+ * one "reply" call). Kept apart from bot_decisions so each call's model,
+ * latency, tokens, cost and raw output can be inspected on its own.
+ * Never stores the API key or the prompt text (prompts are versioned in code).
+ */
+export const llmCalls = pgTable(
+  "llm_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    decisionId: uuid("decision_id")
+      .notNull()
+      .references(() => botDecisions.id),
+    purpose: llmCallPurpose("purpose").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    requestedModel: text("requested_model").notNull(),
+    servedModel: text("served_model"), // what OpenRouter actually used
+    status: llmCallStatus("status").notNull(),
+    attempts: integer("attempts").notNull(),
+    latencyMs: integer("latency_ms").notNull(),
+    promptTokens: integer("prompt_tokens"),
+    completionTokens: integer("completion_tokens"),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 8, mode: "number" }),
+    generationId: text("generation_id"),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    rawOutput: text("raw_output"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("llm_calls_decision_id_idx").on(t.decisionId)],
 );
 
 /**
