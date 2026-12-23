@@ -65,3 +65,5 @@ npm run typecheck
 npm run test       # unit tests, no database needed
 npm run test:db    # database tests; needs `docker compose up`, uses the frontdesk_test database
 ```
+
+CI: GitHub Actions (`.github/workflows/ci.yml`) runs install, lint, typecheck, unit tests, database tests (against a Postgres 18 service container) and `npm run build` on every pull request and every push to `main`.
