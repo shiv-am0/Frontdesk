@@ -30,3 +30,4 @@ Next.js 16 (App Router, `src/`, Cache Components on) + TypeScript, PostgreSQL 18
 - GET route handlers that touch the DB call `await connection()` first (Cache Components).
 - Read `node_modules/next/dist/docs/` before using a Next.js API you are unsure of.
 - Record meaningful decisions in `docs/decisions.md`.
+- The product name is Frontdesk. Never use the company name from the brief in code, docs, UI, seed data or bot replies.

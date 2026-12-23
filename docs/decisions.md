@@ -59,3 +59,9 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 
 - **Decision:** `npm run test:db` creates and migrates `frontdesk_test`, runs each test in a transaction that is always rolled back, and refuses any database whose name does not end in `_test`.
 - **Reason:** Real constraint behaviour can only be tested against real Postgres. Rollback keeps tests isolated and parallel-safe; the name guard prevents wiping dev data by mistake.
+
+## 2026-12-23: Project named Frontdesk, no company name
+
+- **Decision:** The product, package, database, test database and Docker project are all named `frontdesk`. The company name from the brief appears nowhere in the repo, UI or bot replies.
+- **Alternatives:** Saathi, Kite, Relay; keeping a company prefix such as `<company>-frontdesk`.
+- **Reason:** A front desk greets newcomers and handles complaints: the bot's two jobs. A neutral name keeps the project standalone.

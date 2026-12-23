@@ -1,4 +1,7 @@
 # Local development database only. The Next.js app runs on the host with `npm run dev`.
+# Fixed project name, so container and volume names don't depend on the folder name.
+name: frontdesk
+
 services:
   db:
     image: postgres:18-alpine
