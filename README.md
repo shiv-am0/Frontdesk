@@ -28,7 +28,17 @@ Open http://localhost:3000. Health check: http://localhost:3000/api/health
 2. Type a message and press Enter.
 3. Click a chat in the left list to switch between people.
 
-Until the AI arrives (Slice 3), the bot echoes your message back.
+The bot needs an OpenRouter API key. Either put `OPENROUTER_API_KEY=sk-or-v1-...` in `.env` (used for everyone on this server), or click the **key icon** in the sidebar and enter your own key (BYOK: kept only in your browser, sent with each message, never stored on the server). Get a key at https://openrouter.ai/keys; setting a credit limit on it (e.g. $1) is a good safety cap.
+
+Lead collection and support tickets arrive in later slices; until then the bot says those aren't available yet.
+
+## How the bot handles a message
+
+1. **Understand** (LLM call 1): the model fills a strict JSON form: intent (`lead_interest`, `issue_report`, `provide_details`, `opt_out`, `greeting`, `other`) plus any details or problem description.
+2. **Decide** (code, `src/server/chat/decide.ts`): business rules pick the action. The LLM never saves anything.
+3. **Reply** (LLM call 2): the model turns the action into a natural message. If that call fails, a fixed reply is used.
+
+Every turn is logged: `bot_decisions` (intent, extracted details, action, error) and `llm_calls` (model, latency, tokens, cost, raw output). If the LLM is unreachable, the key is missing or wrong, or the output is invalid, the person still gets a sensible reply and the reason is logged.
 
 ## API
 
@@ -37,7 +47,9 @@ Until the AI arrives (Slice 3), the bot echoes your message back.
 | GET | `/api/conversations?limit=50` | | Recent chats, newest first |
 | POST | `/api/conversations` | `{ "phone": "9800000001" }` | New chat (201) |
 | GET | `/api/conversations/:id` | | Contact + all messages |
-| POST | `/api/conversations/:id/messages` | `{ "clientMessageId": "<uuid>", "text": "Hi" }` | `{ userMessage, botMessage, duplicate }`: 201 new, 200 if that `clientMessageId` was already handled |
+| POST | `/api/conversations/:id/messages` | `{ "clientMessageId": "<uuid>", "text": "Hi" }` + optional header `x-openrouter-key` | `{ userMessage, botMessage, duplicate }`: 201 new, 200 if that `clientMessageId` was already handled |
+| GET | `/api/llm/status` | | `{ model, serverKeyConfigured }` (never the key) |
+| POST | `/api/llm/check-key` | header `x-openrouter-key` | `{ valid, ... }` from OpenRouter's key check |
 
 Errors always look like `{ "error": { "code": "invalid_request", "message": "..." } }`, and every response has an `x-request-id` header that matches the server log.
 
@@ -64,6 +76,9 @@ npm run lint
 npm run typecheck
 npm run test       # unit tests, no database needed
 npm run test:db    # database tests; needs `docker compose up`, uses the frontdesk_test database
+npm run eval       # real LLM calls (costs a little): scores the "understand" prompt, saves to evals/results/
 ```
+
+`npm run eval` reads `OPENROUTER_API_KEY` from `.env`. Compare models with `EVAL_MODELS="model-a,model-b" EVAL_RUNS=3 npm run eval`.
 
 CI: GitHub Actions (`.github/workflows/ci.yml`) runs install, lint, typecheck, unit tests, database tests (against a Postgres 18 service container) and `npm run build` on every pull request and every push to `main`.

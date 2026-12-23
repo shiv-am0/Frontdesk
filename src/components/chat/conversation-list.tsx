@@ -1,5 +1,6 @@
 "use client";
 
+import { KeyRoundIcon } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -17,15 +18,30 @@ type Props = {
   activeId?: string;
   error: string | null;
   onRetry: () => void;
+  onOpenSettings: () => void;
+  /** Shows a warning dot on the key button when the bot has no key to use. */
+  needsKey: boolean;
 };
 
 /** Left sidebar: app title, "New chat", and recent conversations. */
-export function ConversationList({ conversations, activeId, error, onRetry }: Props) {
+export function ConversationList({ conversations, activeId, error, onRetry, onOpenSettings, needsKey }: Props) {
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
         <h1 className="text-base font-semibold">Frontdesk</h1>
-        <NewChatDialog />
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="relative"
+            aria-label={needsKey ? "API key settings (no key set)" : "API key settings"}
+            onClick={onOpenSettings}
+          >
+            <KeyRoundIcon />
+            {needsKey && <span className="absolute top-1 right-1 size-2 rounded-full bg-destructive" aria-hidden />}
+          </Button>
+          <NewChatDialog />
+        </div>
       </header>
 
       <ScrollArea className="min-h-0 flex-1">

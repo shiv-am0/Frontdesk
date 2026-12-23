@@ -1,23 +1,60 @@
 import { getDb } from "@/db";
 import { conversationIdParam, sendMessageRequest } from "@/lib/chat/contracts";
+import { createTurnRunner, type BotTurn, type TurnRunner } from "@/server/chat/bot";
 import { sendMessage } from "@/server/chat/service";
 import { NotFoundError } from "@/server/errors";
 import { handleRoute, parseJsonBody } from "@/server/http";
+import { llmSettingsFor } from "@/server/llm/settings";
 
 /**
  * POST /api/conversations/:conversationId/messages { clientMessageId, text }
+ * Optional header x-openrouter-key: the browser's own OpenRouter key (BYOK).
  * -> { userMessage, botMessage, duplicate }
  */
 export async function POST(
   request: Request,
   ctx: RouteContext<"/api/conversations/[conversationId]/messages">,
 ) {
-  return handleRoute("POST /api/conversations/:id/messages", async () => {
+  return handleRoute("POST /api/conversations/:id/messages", async (requestId) => {
     const id = conversationIdParam.safeParse((await ctx.params).conversationId);
     if (!id.success) throw new NotFoundError("Conversation");
 
     const input = await parseJsonBody(request, sendMessageRequest);
-    const result = await sendMessage(getDb(), id.data, input);
+    const settings = llmSettingsFor(request);
+
+    // Keep a reference to the turn so it can be logged after it is saved.
+    let turn: BotTurn | undefined;
+    const baseRunner = createTurnRunner(settings);
+    const runTurn: TurnRunner = async (context) => (turn = await baseRunner(context));
+
+    const result = await sendMessage(getDb(), id.data, input, runTurn);
+
+    if (turn) logTurn(requestId, id.data, settings.keySource, turn);
     return Response.json(result, { status: result.duplicate ? 200 : 201 });
   });
+}
+
+/** One structured line per turn. No message text, no personal details, no key. */
+function logTurn(requestId: string, conversationId: string, keySource: string, turn: BotTurn) {
+  console.info(
+    JSON.stringify({
+      event: "chat.turn",
+      requestId,
+      conversationId,
+      keySource,
+      intent: turn.decision.intent,
+      action: turn.decision.action,
+      error: turn.decision.error,
+      llmCalls: turn.llmCalls.map((call) => ({
+        purpose: call.purpose,
+        status: call.status,
+        model: call.servedModel ?? call.requestedModel,
+        latencyMs: call.latencyMs,
+        attempts: call.attempts,
+        tokens: (call.promptTokens ?? 0) + (call.completionTokens ?? 0),
+        costUsd: call.costUsd,
+        errorCode: call.errorCode,
+      })),
+    }),
+  );
 }

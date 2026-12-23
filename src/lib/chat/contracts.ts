@@ -67,3 +67,20 @@ export type SendMessageResult = {
 export type ApiErrorBody = {
   error: { code: string; message: string };
 };
+
+// ---------- BYOK ----------
+
+/** Request header that carries the browser's own OpenRouter key (BYOK). Never logged or stored. */
+export const OPENROUTER_KEY_HEADER = "x-openrouter-key";
+/** localStorage entry where the browser keeps that key. */
+export const OPENROUTER_KEY_STORAGE = "frontdesk.openrouterKey";
+
+export type LlmStatus = {
+  model: string;
+  /** True when the server has its own key, so chatting works without BYOK. */
+  serverKeyConfigured: boolean;
+};
+
+export type KeyCheckResult =
+  | { valid: true; label: string | null; isFreeTier: boolean | null; freeRequestsLeftToday: number | null }
+  | { valid: false; reason: "rejected" | "unreachable" | "missing" };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseEnv } from "./env";
+import { DEFAULT_OPENROUTER_MODEL, parseEnv } from "./env";
 
 describe("parseEnv", () => {
   it("accepts a postgres URL", () => {
@@ -29,5 +29,19 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ DATABASE_URL: secret })).toThrow(
       expect.objectContaining({ message: expect.not.stringContaining(secret) }),
     );
+  });
+});
+
+describe("parseEnv: LLM settings", () => {
+  const base = { DATABASE_URL: "postgres://user:pw@localhost:5432/db" };
+
+  it("treats a missing or blank OPENROUTER_API_KEY as not set", () => {
+    expect(parseEnv(base).OPENROUTER_API_KEY).toBeUndefined();
+    expect(parseEnv({ ...base, OPENROUTER_API_KEY: "  " }).OPENROUTER_API_KEY).toBeUndefined();
+  });
+
+  it("uses the default model when OPENROUTER_MODEL is not set", () => {
+    expect(parseEnv(base).OPENROUTER_MODEL).toBe(DEFAULT_OPENROUTER_MODEL);
+    expect(parseEnv({ ...base, OPENROUTER_MODEL: "some/model" }).OPENROUTER_MODEL).toBe("some/model");
   });
 });

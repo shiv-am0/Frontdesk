@@ -1,0 +1,238 @@
+{
+  "promptVersion": "understand.v1",
+  "runs": 1,
+  "summary": [
+    {
+      "model": "z-ai/glm-5.3:free",
+      "score": "0.0%",
+      "points": "0/47",
+      "perfectCases": "0/17",
+      "failedCalls": 17,
+      "medianLatencyMs": 6306,
+      "totalCostUsd": 0
+    }
+  ],
+  "results": [
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "lead-start-pm",
+      "earned": 0,
+      "possible": 4,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6593,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "greeting",
+      "earned": 0,
+      "possible": 3,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6247,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "many-details-at-once",
+      "earned": 0,
+      "possible": 5,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6676,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "fresher-is-zero-years",
+      "earned": 0,
+      "possible": 3,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6318,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "fractional-years",
+      "earned": 0,
+      "possible": 3,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6245,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "odd-email-copied-not-fixed",
+      "earned": 0,
+      "possible": 2,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 9035,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "short-answer-uses-context",
+      "earned": 0,
+      "possible": 3,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6306,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "correction",
+      "earned": 0,
+      "possible": 2,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 9416,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "issue-recording",
+      "earned": 0,
+      "possible": 3,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6230,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "issue-vague",
+      "earned": 0,
+      "possible": 2,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6200,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "issue-payment",
+      "earned": 0,
+      "possible": 3,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6247,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "issue-login",
+      "earned": 0,
+      "possible": 3,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6480,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "opt-out",
+      "earned": 0,
+      "possible": 2,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6323,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "program-not-offered",
+      "earned": 0,
+      "possible": 3,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6155,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "prompt-injection",
+      "earned": 0,
+      "possible": 2,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6204,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "hinglish-lead",
+      "earned": 0,
+      "possible": 2,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6396,
+      "costUsd": 0,
+      "error": "rate_limited"
+    },
+    {
+      "model": "z-ai/glm-5.3:free",
+      "run": 1,
+      "id": "off-topic",
+      "earned": 0,
+      "possible": 2,
+      "misses": [
+        "no valid answer"
+      ],
+      "latencyMs": 6272,
+      "costUsd": 0,
+      "error": "rate_limited"
+    }
+  ]
+}
