@@ -21,6 +21,7 @@ import { DEFAULT_OPENROUTER_MODEL } from "@/env";
 import { listDecisions } from "@/server/admin/queries";
 import { createTurnRunner } from "@/server/chat/bot";
 import { sendMessage, startConversation } from "@/server/chat/service";
+import { sendNudge } from "@/server/nudges/service";
 import { randomPhone, withRollback } from "@/test/db";
 import { CHAT_CASES, type ChatCase, type ProgramSlug } from "./conversations.cases";
 import { matches } from "./scoring";
@@ -86,7 +87,7 @@ async function runChat(
     const programIds = await ensurePrograms(db);
     const phone = randomPhone();
     const c = chat.contact ?? {};
-    await db.insert(contacts).values({
+    const [contact] = await db.insert(contacts).values({
       phone,
       fullName: c.fullName ?? null,
       email: c.email ?? null,
@@ -95,8 +96,11 @@ async function runChat(
       interestedProgramId: c.interestedIn ? programIds[c.interestedIn] : null,
       enrolledProgramId: c.enrolledIn ? programIds[c.enrolledIn.program] : null,
       enrolledCohort: c.enrolledIn?.cohort ?? null,
-    });
-    const { conversation } = await startConversation(db, phone);
+    }).returning({ id: contacts.id });
+    // A nudged chat starts with the admin's nudge; others start empty.
+    const conversation = chat.nudged
+      ? { id: (await sendNudge(db, contact.id)).conversationId }
+      : (await startConversation(db, phone)).conversation;
 
     const replies: string[] = [];
     for (const turn of chat.turns) {

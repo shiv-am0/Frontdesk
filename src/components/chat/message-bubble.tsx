@@ -1,4 +1,4 @@
-import { AlertCircleIcon, ClockIcon } from "lucide-react";
+import { AlertCircleIcon, ClockIcon, MegaphoneIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { ChatMessage } from "@/lib/chat/contracts";
@@ -30,6 +30,15 @@ export function MessageBubble({
           message.status === "failed" && "opacity-70",
         )}
       >
+        {message.nudge && (
+          <p
+            className="mb-1 flex items-center gap-1 text-[0.7rem] font-medium text-muted-foreground"
+            title="Sent by an admin from the Nudges page, not a reply to a message"
+          >
+            <MegaphoneIcon className="size-3" aria-hidden />
+            Nudge
+          </p>
+        )}
         <p className="break-words whitespace-pre-wrap">{message.content}</p>
         <div
           className={cn(

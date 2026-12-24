@@ -90,7 +90,7 @@ In **Settings → Environment Variables**:
 
 ## 6. Seed the demo data (once, from your laptop)
 
-The seed adds the 3 programs and the 7 test people the README's walkthrough uses: enrolled learners, past visitors, and someone who opted out. Without it, the bot has no programs to offer.
+The seed adds the 3 programs and the 8 test people the README's walkthrough uses: enrolled learners, past visitors, and someone who opted out. Without it, the bot has no programs to offer.
 
 1. **Copy the direct connection string.** Either:
    - **Vercel:** Storage → your database → the connection details or `.env.local` tab. Copy the value of `DATABASE_URL_UNPOOLED`.
@@ -106,13 +106,13 @@ The seed adds the 3 programs and the 7 test people the README's walkthrough uses
    ```bash
    DATABASE_URL="$DIRECT_URL" DATABASE_URL_UNPOOLED="$DIRECT_URL" npm run db:seed
    ```
-   **Expected:** `Seeded 3 programs and 7 contacts.`
+   **Expected:** `Seeded 3 programs and 8 contacts.`
 4. Forget the secret:
    ```bash
    unset DIRECT_URL
    ```
 
-Re-running the seed later is safe. It resets the 7 test people to their starting state and deletes their chats, leads and tickets, which is handy before sending the link to reviewers. Data typed by other phone numbers is kept.
+Re-running the seed later is safe. It resets the 8 test people to their starting state and deletes their chats, leads, tickets and nudges, which is handy before sending the link to reviewers. Data typed by other phone numbers is kept.
 
 ## 7. Check the live site
 

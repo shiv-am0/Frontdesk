@@ -5,9 +5,9 @@ import { AdminNav } from "@/components/admin/admin-nav";
 import { Button } from "@/components/ui/button";
 
 /**
- * Read-only admin pages for the demo. No sign-in on purpose, so reviewers can
- * see what the bot saved (see docs/decisions.md); a real deployment would
- * protect these routes.
+ * Admin pages for the demo: leads, tickets (with "Mark resolved") and nudges.
+ * No sign-in on purpose, so reviewers can see what the bot saved and try the
+ * nudge flow (see docs/decisions.md); a real deployment would protect these routes.
  */
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (

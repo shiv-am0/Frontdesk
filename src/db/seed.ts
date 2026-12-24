@@ -75,6 +75,14 @@ const CONTACTS: SeedContact[] = [
     yearsExperience: 0,
     interestedIn: "backend-engineering", // only current position is missing
   },
+  {
+    phone: "+919800000008",
+    fullName: "Ishaan Mehta",
+    email: "ishaan.mehta@example.com",
+    yearsExperience: 2,
+    currentPosition: "QA Engineer at Infosys",
+    interestedIn: "backend-engineering", // every detail known: a "yes" to a nudge signs them up at once
+  },
   // Said "don't contact me": must never be nudged.
   {
     phone: "+919800000007",
@@ -145,6 +153,7 @@ async function main(): Promise<void> {
         .select({ id: schema.botDecisions.id })
         .from(schema.botDecisions)
         .where(inArray(schema.botDecisions.conversationId, seededChats));
+      await tx.delete(schema.nudges).where(inArray(schema.nudges.contactId, seeded));
       await tx.delete(schema.llmCalls).where(inArray(schema.llmCalls.decisionId, seededDecisions));
       await tx.delete(schema.botDecisions).where(inArray(schema.botDecisions.conversationId, seededChats));
       await tx.delete(schema.leads).where(inArray(schema.leads.contactId, seeded));

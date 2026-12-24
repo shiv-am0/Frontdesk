@@ -76,7 +76,7 @@ Each turn locks the conversation row so concurrent messages cannot race.
 | 6 ✅ | Admin: leads, tickets, per-message decision timeline | any conversation debuggable |
 | 7 ✅ | Edge-case hardening + eval set (scripted conversations) | eval set passes on chosen model |
 | 8 ✅ | Deploy + README (setup, design, AI-agent workflow) | hosted link works with reviewer key |
-| 9 | Bonus: nudge flow | opt-outs respected |
+| 9 ✅ | Bonus: nudge flow (admin Nudges page, nudge record, replies through the normal bot) | "yes" continues the sign-up reusing known details; "no" = never nudged again; one unanswered nudge per person (DB rule) |
 
 ## Open questions
 

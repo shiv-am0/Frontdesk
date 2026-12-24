@@ -242,3 +242,28 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 
 - **Decision:** `OPENROUTER_API_KEY` stays unset on Vercel; visitors must enter their own key (BYOK), as the brief asks.
 - **Reason:** a public link with a server key would let anyone spend the owner's credits. The amber banner and key dialog guide visitors.
+
+## 2026-12-25: Outbound nudges (Slice 9)
+
+- **Decision:** An admin sends a nudge from `/admin/nudges`. It is a bot message in the person's one chat (a new chat with `origin = nudge` if they have none) plus a `nudges` row (program, message id, `replied_at`). The reply goes through the normal turn, with no special nudge mode: "yes" → the lead flow, which already reuses the details on the contact; "no" → `opt_out`, which already sets `not_interested_at`.
+- **Who can be nudged:** one pure function, `nudgeStatus()`, is used by both the list and the send. Enrolled learners, people who opted out, people with no known program, people already signed up for it, and people with an unanswered nudge are refused.
+- **Alternatives:** a separate nudge conversation; tracking nudge state on the contact.
+- **Reason:** the existing rules already do the hard parts, so nudges add a trigger and a record, not a second flow.
+
+## 2026-12-25: The nudge text is a fixed template, not written by the LLM
+
+- **Decision:** "Hi Riya! You were looking at our Data Analytics program. Would you like me to sign you up…? Reply yes, or no if you'd rather not hear from us." The first name is used only if known.
+- **Alternatives:** an LLM-written, more personal message.
+- **Reason:** a Server Action has no BYOK key; a template can't fail, can't invent facts, costs nothing, and always says how to opt out.
+
+## 2026-12-25: "Maybe later" is not an opt-out; `understand.v3`
+
+- **Decision:** `opt_out` only for a clear no or "stop messaging me". Postponing ("not now", "maybe later") is `other`, and a bare "no" to an unrelated question ("any corrections?") is `greeting`.
+- **Reason:** opt-out is permanent. The eval case written for this failed on `understand.v2` (the model read "not right now, maybe next month" as `opt_out`), so v3 spells the rule out.
+- **Evidence:** understand eval v2 31/32 cases (that one miss); v3 100% (75/75, 32 cases); conversation eval 21/21 chats, 49/49 turns, including 6 nudge chats.
+
+## 2026-12-25: One unanswered nudge per person is a database rule; "never after a no" is checked in code
+
+- **Decision:** a partial unique index `nudges_one_awaiting_per_contact_uq` on (contact) where `replied_at IS NULL`. Any message from the person sets `replied_at` in the same transaction. The opt-out check runs in `sendNudge` while the contact row is locked.
+- **Alternatives:** a trigger that rejects nudges for opted-out contacts.
+- **Reason:** the index stops double clicks and two admins at once, like the open-ticket index. A rule that spans two tables would need a trigger, which is more machinery than a demo needs; the row lock makes the code check safe, because the person's own reply locks the same row.
