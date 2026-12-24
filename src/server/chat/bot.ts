@@ -91,6 +91,7 @@ export function createTurnRunner(
       latest: ctx.latest,
       tickets: ctx.tickets,
       lastAction: ctx.lastAction,
+      hasHistory: ctx.history.length > 0,
     });
     const applied = await applyEffects(decision.effects);
     const withTicket = (text: string) =>

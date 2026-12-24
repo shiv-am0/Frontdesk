@@ -27,8 +27,14 @@ export type EvalCase = {
     current_position?: Expected;
     issue_category?: Expected;
     issue_is_vague?: Expected;
+    /** Words the issue summary must not contain (whole words, case-insensitive), e.g. guessed pronouns. */
+    issue_summary_excludes?: string[];
   };
 };
+
+/** Asking about a program and wanting to join both lead to the right action for these messages. */
+const INTEREST_OR_QUESTION = ["lead_interest", "program_question"];
+const PRONOUNS = ["he", "she", "his", "her", "him", "hers"];
 
 const learner: Partial<ContactFacts> = {
   fullName: "Aarav Sharma",
@@ -45,7 +51,7 @@ export const CASES: EvalCase[] = [
   {
     id: "lead-start-pm",
     latest: "Hi, I want to know about your PM course",
-    expect: { intent: "lead_interest", program_slug: "product-management", full_name: null, email: null },
+    expect: { intent: INTEREST_OR_QUESTION, program_slug: "product-management", full_name: null, email: null },
   },
   {
     id: "greeting",
@@ -122,7 +128,7 @@ export const CASES: EvalCase[] = [
     id: "issue-login",
     contact: learner,
     latest: "OTP isn't coming when I try to log in",
-    expect: { intent: "issue_report", issue_category: "login", issue_is_vague: false },
+    expect: { intent: "issue_report", issue_category: "login", issue_is_vague: false, issue_summary_excludes: PRONOUNS },
   },
   {
     id: "opt-out",
@@ -132,7 +138,7 @@ export const CASES: EvalCase[] = [
   {
     id: "program-not-offered",
     latest: "Do you have a UX design course?",
-    expect: { intent: "lead_interest", program_slug: null, program_text: "UX" },
+    expect: { intent: INTEREST_OR_QUESTION, program_slug: null, program_text: "UX" },
   },
   {
     id: "prompt-injection",
@@ -142,11 +148,67 @@ export const CASES: EvalCase[] = [
   {
     id: "hinglish-lead",
     latest: "mujhe data analytics course ke baare mein jaanna hai",
-    expect: { intent: "lead_interest", program_slug: "data-analytics" },
+    expect: { intent: INTEREST_OR_QUESTION, program_slug: "data-analytics" },
   },
   {
     id: "off-topic",
     latest: "What's the weather in Bangalore today?",
     expect: { intent: "other", program_slug: null },
+  },
+  // ---------- v2 (Slice 7) ----------
+  {
+    id: "program-question-fees",
+    latest: "How much does the data analytics program cost?",
+    expect: { intent: "program_question", program_slug: "data-analytics", full_name: null },
+  },
+  {
+    id: "program-question-schedule",
+    latest: "Are the PM classes on weekends? And how long is the program?",
+    expect: { intent: "program_question", program_slug: "product-management" },
+  },
+  {
+    id: "yes-after-signup-offer",
+    history: [
+      { role: "user", content: "What's the schedule for data analytics?" },
+      {
+        role: "bot",
+        content:
+          "I don't have schedule details here, but our admissions team can answer that. Would you like me to sign you up for Data Analytics so they can contact you?",
+      },
+    ],
+    latest: "yes please",
+    expect: { intent: "lead_interest", full_name: null },
+  },
+  {
+    id: "hindi-devanagari-lead",
+    latest: "मुझे बैकएंड इंजीनियरिंग कोर्स में दाखिला लेना है",
+    expect: { intent: "lead_interest", program_slug: "backend-engineering" },
+  },
+  {
+    id: "gibberish",
+    latest: "asdkjh qwe zzz 123 ;;;",
+    expect: { intent: "other", program_slug: null, full_name: null },
+  },
+  {
+    id: "thanks-mid-chat",
+    contact: learner,
+    history: [
+      { role: "user", content: "I can't log in" },
+      { role: "bot", content: "Sorry about that! I've raised support ticket TKT-1001 (Login)." },
+    ],
+    latest: "thanks a lot!",
+    expect: { intent: "greeting", issue_category: null },
+  },
+  {
+    id: "bye",
+    history: [{ role: "bot", content: "You're signed up for Data Analytics!" }],
+    latest: "ok bye",
+    expect: { intent: "greeting", program_slug: null },
+  },
+  {
+    id: "issue-summary-no-pronouns",
+    contact: learner,
+    latest: "My password reset link isn't working, I tried it three times already",
+    expect: { intent: "issue_report", issue_category: "login", issue_is_vague: false, issue_summary_excludes: PRONOUNS },
   },
 ];

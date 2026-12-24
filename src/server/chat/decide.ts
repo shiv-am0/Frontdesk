@@ -79,11 +79,13 @@ export type ChatFacts = {
   latest: string;
   /** Tickets raised in this conversation, oldest first. */
   tickets: TicketFact[];
-  /** The bot's previous action in this conversation, if any. */
+  /** The bot's previous action in this conversation, if any (fallback turns are skipped). */
   lastAction: string | null;
+  /** Whether earlier messages exist, so "thanks" doesn't get the full welcome again. */
+  hasHistory: boolean;
 };
 
-const NEW_CHAT: ChatFacts = { latest: "", tickets: [], lastAction: null };
+const NEW_CHAT: ChatFacts = { latest: "", tickets: [], lastAction: null, hasHistory: false };
 
 export type Decision = {
   action:
@@ -91,6 +93,7 @@ export type Decision = {
     | "steer_back"
     | "opt_out"
     | "program_not_offered"
+    | "answer_program_question"
     | "ask_program"
     | "ask_lead_details"
     | "already_enrolled"
@@ -106,6 +109,10 @@ export type Decision = {
   fallbackReply: string;
   effects: TurnEffects;
 };
+
+/** The bot has no program facts (fees, schedule...), so it must never invent them. */
+const NO_PROGRAM_FACTS =
+  "Say honestly that you don't have details like curriculum, schedule or fees here, and that our admissions team can answer this. Don't make up any program facts.";
 
 /** At most this many details are asked for in one message, so the question stays easy to answer. */
 const MAX_FIELDS_PER_QUESTION = 2;
@@ -132,6 +139,7 @@ export function decide(
       return decideIssue(understanding, contact, chat, offered);
 
     case "lead_interest":
+    case "program_question":
     case "provide_details":
       // A detail-only message that adds to a problem is about the issue, not a lead.
       if (understanding.intent === "provide_details" && understanding.issue.summary) {
@@ -140,6 +148,16 @@ export function decide(
       return decideLead(understanding, contact, programs);
 
     case "greeting":
+      if (chat.hasHistory) {
+        // "thanks", "ok bye" mid-conversation: no need to list everything again.
+        return {
+          action: "greet",
+          instruction:
+            "They're saying hello, thanks or goodbye in an ongoing chat. Reply briefly and warmly (one short sentence). Don't list the programs or ask for details again.",
+          fallbackReply: "You're welcome! Message me anytime if you need anything.",
+          effects: NO_EFFECTS,
+        };
+      }
       return {
         action: "greet",
         instruction: `Greet them warmly. Say you can help them choose a program (${offered}) or, if they're already a learner, help with problems like logging in, payments or session recordings. Ask how you can help.`,
@@ -183,12 +201,29 @@ function decideLead(
     };
   }
 
+  const asking = understanding.intent === "program_question";
   const program = named ?? contact.interestedProgram;
+  if (!program && asking) {
+    return {
+      action: "answer_program_question",
+      instruction: `${notes}${NO_PROGRAM_FACTS} Ask which program they're asking about: ${offered}.`,
+      fallbackReply: `I don't have program details like schedules or fees here, but our admissions team can help. Which program are you asking about: ${offered}?`,
+      effects,
+    };
+  }
   if (!program) {
     return {
       action: "ask_program",
       instruction: `${notes}Ask which program they're interested in: ${offered}.`,
       fallbackReply: `Which program are you interested in: ${offered}?`,
+      effects,
+    };
+  }
+  if (contact.enrollment?.programSlug === program.slug && asking) {
+    return {
+      action: "answer_program_question",
+      instruction: `${notes}They're already enrolled in ${program.name} (${contact.enrollment.cohort}). Say you don't have details like schedules here and they can find them on their learning platform; if something isn't working, they can tell you and you'll raise a support ticket.`,
+      fallbackReply: `I don't have schedule details here; please check your learning platform. If something isn't working, tell me and I'll raise a ticket.`,
       effects,
     };
   }
@@ -203,6 +238,15 @@ function decideLead(
   }
 
   effects.interestedProgramId = program.id;
+
+  if (contact.leadProgramSlugs.includes(program.slug) && asking) {
+    return {
+      action: "answer_program_question",
+      instruction: `${notes}${NO_PROGRAM_FACTS} They're already registered for ${program.name}, so the admissions team will contact them soon and can answer this then. Don't ask for any details.`,
+      fallbackReply: `I don't have those details here, but you're already registered for ${program.name}; our admissions team will contact you soon and can answer that.`,
+      effects,
+    };
+  }
 
   if (contact.leadProgramSlugs.includes(program.slug)) {
     const saved = Object.keys(valid) as LeadField[];
@@ -222,15 +266,30 @@ function decideLead(
     MAX_FIELDS_PER_QUESTION,
   );
 
+  if (asking) {
+    // Never sign someone up for asking a question: offer, and let them say yes.
+    const offer =
+      toAsk.length > 0
+        ? `Offer to sign them up for ${program.name} so the team can contact them, and ask for their ${joinLabels(toAsk)}.`
+        : `Ask whether they'd like you to sign them up for ${program.name} so the team can contact them.`;
+    return {
+      action: "answer_program_question",
+      instruction: `${notes}${NO_PROGRAM_FACTS} ${offer}`,
+      fallbackReply: `I don't have details like schedules or fees here, but our admissions team can answer that. Would you like me to sign you up for ${program.name} so they can contact you?`,
+      effects,
+    };
+  }
+
   if (toAsk.length > 0) {
     const labels = joinLabels(toAsk);
+    // The program is named once, up front, so the question itself stays simple.
     const intro =
       understanding.intent === "lead_interest"
-        ? `They want to join ${program.name}. Say that to sign them up you need a few details. `
-        : "";
+        ? `They want to join ${program.name}; say you need a few details to sign them up. `
+        : `We're signing them up for ${program.name}. `;
     return {
       action: "ask_lead_details",
-      instruction: `${notes}${intro}To sign them up for ${program.name}, ask for their ${labels}. Ask only for these; don't ask for anything else.`,
+      instruction: `${notes}${intro}Ask for their ${labels}. Ask only for these; don't ask for anything else.`,
       fallbackReply: `${invalidSentences(invalid)}To sign you up for ${program.name}, could you share your ${labels}?`,
       effects,
     };

@@ -35,6 +35,16 @@ export default defineConfig({
           include: ["evals/**/*.eval.ts"],
         },
       },
+      {
+        // Whole scripted conversations: real LLM calls + the test database
+        // (rolled back): `npm run eval:chat`. Never part of `npm test` or CI.
+        extends: true,
+        test: {
+          name: "eval-chat",
+          include: ["evals/**/*.chat-eval.ts"],
+          globalSetup: ["src/test/db-global-setup.ts"],
+        },
+      },
     ],
   },
 });

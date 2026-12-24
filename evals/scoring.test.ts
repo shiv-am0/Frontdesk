@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Understanding } from "@/server/llm/understanding";
-import { matches, scoreCase } from "./scoring";
+import { forbiddenWords, matches, scoreCase } from "./scoring";
 
 describe("eval scoring", () => {
   it.each([
@@ -37,5 +37,28 @@ describe("eval scoring", () => {
       possible: 1,
       misses: ["no valid answer"],
     });
+  });
+
+  it("finds forbidden whole words only", () => {
+    expect(forbiddenWords("He said his OTP never arrives", ["he", "his", "her"])).toEqual(["he", "his"]);
+    expect(forbiddenWords("The learner's OTP never arrives; they checked the inbox", ["he", "her"])).toEqual([]);
+  });
+
+  it("adds a point for a summary without forbidden words", () => {
+    const actual: Understanding = {
+      intent: "issue_report",
+      program_slug: null,
+      program_text: null,
+      details: { full_name: null, email: null, phone: null, years_experience: null, current_position: null },
+      issue: { summary: "Aarav says his OTP never arrives", category: "login", is_vague: false },
+    };
+    const testCase = { id: "x", latest: "", expect: { intent: "issue_report", issue_summary_excludes: ["his"] } };
+    expect(scoreCase(testCase, actual)).toEqual({
+      earned: 1,
+      possible: 2,
+      misses: ["issue_summary contains his"],
+    });
+    const fixed = { ...actual, issue: { ...actual.issue, summary: "The learner's OTP never arrives" } };
+    expect(scoreCase(testCase, fixed)).toEqual({ earned: 2, possible: 2, misses: [] });
   });
 });

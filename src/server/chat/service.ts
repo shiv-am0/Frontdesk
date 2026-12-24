@@ -3,7 +3,7 @@
  * Every function takes a DbExecutor (the db or an open transaction) so it can
  * be tested inside a rolled-back transaction.
  */
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { DbExecutor } from "@/db";
@@ -486,11 +486,13 @@ async function loadTurnContext(
     .where(and(eq(tickets.conversationId, conversationId), eq(tickets.status, "open")))
     .orderBy(tickets.ticketNumber);
 
+  // The bot's last real action. Fallback turns (LLM down, no key) are skipped,
+  // so an outage right after the clarifying question doesn't make it ask twice.
   const [previous] = await db
     .select({ action: botDecisions.action })
     .from(botDecisions)
     .innerJoin(messages, eq(messages.id, botDecisions.messageId))
-    .where(eq(botDecisions.conversationId, conversationId))
+    .where(and(eq(botDecisions.conversationId, conversationId), ne(botDecisions.action, "fallback")))
     .orderBy(desc(messages.seq))
     .limit(1);
 
