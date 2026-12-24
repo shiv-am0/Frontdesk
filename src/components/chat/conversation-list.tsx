@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyRoundIcon } from "lucide-react";
+import { KeyRoundIcon, LayoutListIcon } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +30,16 @@ export function ConversationList({ conversations, activeId, error, onRetry, onOp
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
         <h1 className="text-base font-semibold">Frontdesk</h1>
         <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Admin: leads and tickets"
+            title="Admin: leads and tickets"
+            nativeButton={false}
+            render={<Link href="/admin/leads" />}
+          >
+            <LayoutListIcon />
+          </Button>
           <Button
             variant="ghost"
             size="icon-sm"

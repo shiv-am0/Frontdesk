@@ -170,3 +170,15 @@ One entry per meaningful decision: date, decision, alternatives, reason.
   - A newly reported, different problem opens a second ticket.
 - **Reason:** Follow-up sentences often get a different category from the first message, so category alone would create near-duplicates. "Asked already?" is the previous decision's action, read from `bot_decisions`, so no extra state is stored.
 - **Known limit:** "Still not working" after two different problems goes to the most recent ticket.
+
+## 2026-12-24: Decision view lives inside the chat
+
+- **Decision:** A bug-icon toggle in the chat header shows, under each bot reply, a one-line summary of the turn (intent → action, what was saved, latency, cost) that expands into the validated LLM output, the effects and every LLM call. Data comes from `GET /api/conversations/:id/decisions` (two queries: decisions, then all their calls). The toggle is remembered in localStorage.
+- **Alternatives:** A separate admin timeline page per conversation.
+- **Reason:** The question is always "why did the bot say *this*?", so the answer sits next to the reply. Leads and tickets get their own pages because they are lists across all chats.
+
+## 2026-12-24: Admin pages without sign-in, for the demo
+
+- **Decision:** `/admin/leads`, `/admin/tickets` and the decisions API are open, labelled "Demo admin, no sign-in". Times are shown in IST.
+- **Trade-off:** Anyone with the demo link can read what was typed into it. Acceptable for a review demo holding test data; reviewers must see these views without an account. A real deployment would put them behind sign-in.
+- **Note:** Pages are server components: the heading is prerendered and the table reads the database inside `<Suspense>` after `await connection()` (Cache Components rule).

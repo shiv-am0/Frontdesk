@@ -9,6 +9,7 @@
  * limits, timeouts and invalid output all end in a sensible reply plus a
  * decision log entry explaining what happened.
  */
+import { ticketRef } from "@/lib/ticket-ref";
 import type { ClientDeps } from "@/server/llm/openrouter";
 import {
   understandMessage,
@@ -20,7 +21,6 @@ import {
   decide,
   NOTHING_APPLIED,
   TICKET_TOKEN,
-  ticketRef,
   type AppliedEffects,
   type TurnEffects,
 } from "./decide";
