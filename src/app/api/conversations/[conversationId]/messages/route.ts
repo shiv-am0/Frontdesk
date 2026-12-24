@@ -45,6 +45,9 @@ function logTurn(requestId: string, conversationId: string, keySource: string, t
       intent: turn.decision.intent,
       action: turn.decision.action,
       error: turn.decision.error,
+      // Field names only, never the values.
+      savedFields: Object.keys(turn.effects.saveDetails),
+      leadRequested: turn.effects.createLeadProgramId !== null,
       llmCalls: turn.llmCalls.map((call) => ({
         purpose: call.purpose,
         status: call.status,

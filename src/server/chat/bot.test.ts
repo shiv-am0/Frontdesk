@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ClientDeps } from "@/server/llm/openrouter";
+import { answer, failure, fakeOpenRouter } from "@/test/fake-openrouter";
 import { createTurnRunner, FALLBACK_REPLIES } from "./bot";
 import type { TurnContext } from "./turn-context";
 
@@ -12,10 +12,12 @@ const ctx: TurnContext = {
     yearsExperience: null,
     currentPosition: null,
     enrollment: null,
+    interestedProgram: null,
+    leadProgramSlugs: [],
   },
   history: [],
   latest: "hi",
-  programs: [{ slug: "product-management", name: "Product Management" }],
+  programs: [{ id: 1, slug: "product-management", name: "Product Management" }],
 };
 
 const greeting = {
@@ -25,32 +27,6 @@ const greeting = {
   details: { full_name: null, email: null, phone: null, years_experience: null, current_position: null },
   issue: { summary: null, category: null, is_vague: false },
 };
-
-/** Fake OpenRouter: each call takes the next queued response. No network, no waiting. */
-function fakeOpenRouter(responses: Response[]) {
-  let clock = 0;
-  const deps: ClientDeps = {
-    fetch: async () => {
-      const next = responses.shift();
-      if (!next) throw new Error("unexpected extra LLM call");
-      return next;
-    },
-    sleep: async (ms) => {
-      clock += ms;
-    },
-    now: () => clock,
-  };
-  return deps;
-}
-
-const answer = (content: string) =>
-  Response.json({
-    id: "gen-1",
-    model: "test/model",
-    choices: [{ message: { content }, finish_reason: "stop" }],
-    usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.00002 },
-  });
-const failure = (status: number) => Response.json({ error: { code: status, message: "nope" } }, { status });
 
 const settings = { apiKey: "sk-or-v1-test", model: "test/model" };
 

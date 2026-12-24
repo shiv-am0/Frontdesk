@@ -1,0 +1,1 @@
+ALTER TABLE "bot_decisions" ADD COLUMN "effects" jsonb DEFAULT '{}'::jsonb NOT NULL;

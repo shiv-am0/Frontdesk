@@ -3,10 +3,13 @@ import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import type { DbExecutor } from "@/db";
-import { botDecisions, contacts, llmCalls, messages, programs } from "@/db/schema";
+import { botDecisions, contacts, leads, llmCalls, messages, programs } from "@/db/schema";
 import { NotFoundError, ValidationError } from "@/server/errors";
+import type { Understanding } from "@/server/llm/understanding";
 import { randomPhone, withRollback } from "@/test/db";
-import type { BotTurn, TurnRunner } from "./bot";
+import { answer, fakeOpenRouter } from "@/test/fake-openrouter";
+import { createTurnRunner, type BotTurn, type TurnRunner } from "./bot";
+import { NO_EFFECTS } from "./decide";
 import { getConversation, listConversations, sendMessage, startConversation } from "./service";
 import type { TurnContext } from "./turn-context";
 
@@ -15,7 +18,7 @@ const echoRunner: TurnRunner = async (ctx) => ({
   reply: `You said: "${ctx.latest}"`,
   decision: { intent: null, action: "echo", extracted: {}, error: null },
   llmCalls: [],
-  effects: { markNotInterested: false },
+  effects: NO_EFFECTS,
 });
 
 function send(
@@ -208,7 +211,7 @@ describe("sendMessage: bot turn wiring", () => {
         fullName: "Aarav Sharma",
         enrollment: { program: "Data Analytics", cohort: "Cohort 12" },
       });
-      expect(seen?.programs).toContainEqual({ slug: program.slug, name: "Data Analytics" });
+      expect(seen?.programs).toContainEqual({ id: program.id, slug: program.slug, name: "Data Analytics" });
     }));
 
   it("saves each LLM call linked to the decision", () =>
@@ -256,7 +259,7 @@ describe("sendMessage: bot turn wiring", () => {
       const chat = await startConversation(db, phone);
       const optOut: TurnRunner = async (ctx) => ({
         ...(await echoRunner(ctx)),
-        effects: { markNotInterested: true },
+        effects: { ...NO_EFFECTS, markNotInterested: true },
       });
 
       await send(db, chat.id, { clientMessageId: randomUUID(), text: "stop messaging me" }, optOut);
@@ -278,5 +281,186 @@ describe("sendMessage: bot turn wiring", () => {
 
       const saved = await db.select().from(messages).where(eq(messages.conversationId, chat.id));
       expect(saved).toEqual([]);
+    }));
+});
+
+// ---------- lead flow, through the real bot pipeline with a fake OpenRouter ----------
+
+const noDetails: Understanding["details"] = {
+  full_name: null,
+  email: null,
+  phone: null,
+  years_experience: null,
+  current_position: null,
+};
+
+/**
+ * The real understand -> decide -> reply runner, where OpenRouter is faked:
+ * the "understand" call returns this canned understanding, the reply is "ok".
+ */
+type Script = Partial<Omit<Understanding, "details">> & { details?: Partial<Understanding["details"]> };
+
+function scripted(u: Script): TurnRunner {
+  const understanding: Understanding = {
+    intent: "provide_details",
+    program_slug: null,
+    program_text: null,
+    issue: { summary: null, category: null, is_vague: false },
+    ...u,
+    details: { ...noDetails, ...u.details },
+  };
+  return createTurnRunner(
+    { apiKey: "sk-or-v1-test", model: "test/model" },
+    fakeOpenRouter([answer(JSON.stringify(understanding)), answer("ok")]),
+  );
+}
+
+async function newProgram(db: DbExecutor) {
+  const [program] = await db
+    .insert(programs)
+    .values({ slug: `test-${randomUUID()}`, name: "Data Analytics" })
+    .returning();
+  return program;
+}
+
+/** Sends one message with a scripted understanding. */
+const say = (db: DbExecutor, conversationId: string, u: Script) =>
+  send(db, conversationId, { clientMessageId: randomUUID(), text: "message" }, scripted(u));
+
+/** This conversation's decisions in message order. */
+function decisionsOf(db: DbExecutor, conversationId: string) {
+  return db
+    .select({ action: botDecisions.action, effects: botDecisions.effects })
+    .from(botDecisions)
+    .innerJoin(messages, eq(messages.id, botDecisions.messageId))
+    .where(eq(botDecisions.conversationId, conversationId))
+    .orderBy(messages.seq);
+}
+
+describe("lead flow", () => {
+  it("collects details over three messages and creates exactly one complete lead", () =>
+    withRollback(async (db) => {
+      const program = await newProgram(db);
+      const phone = randomPhone();
+      const chat = await startConversation(db, phone);
+
+      await say(db, chat.id, { intent: "lead_interest", program_slug: program.slug, program_text: "DA" });
+      await say(db, chat.id, { details: { full_name: "Priya Nair", email: "Priya@Example.com" } });
+      await say(db, chat.id, { details: { years_experience: 0, current_position: "Final-year student" } });
+
+      const rows = await db.select().from(leads).where(eq(leads.conversationId, chat.id));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        programId: program.id,
+        phone,
+        fullName: "Priya Nair",
+        email: "priya@example.com",
+        yearsExperience: 0,
+        currentPosition: "Final-year student",
+      });
+
+      const decisions = await decisionsOf(db, chat.id);
+      expect(decisions.map((d) => d.action)).toEqual(["ask_lead_details", "ask_lead_details", "create_lead"]);
+      expect(decisions[2].effects).toEqual({
+        savedFields: ["yearsExperience", "currentPosition"],
+        leadsUpdated: 0,
+        interestedProgramId: program.id,
+        leadId: rows[0].id,
+        markedNotInterested: false,
+      });
+    }));
+
+  it("never creates a second lead for the same program, even from a new chat", () =>
+    withRollback(async (db) => {
+      const program = await newProgram(db);
+      const phone = randomPhone();
+      const first = await startConversation(db, phone);
+      await say(db, first.id, {
+        intent: "lead_interest",
+        program_slug: program.slug,
+        program_text: "DA",
+        details: { full_name: "Priya Nair", email: "priya@example.com", years_experience: 2, current_position: "Analyst" },
+      });
+
+      const second = await startConversation(db, phone);
+      await say(db, second.id, { intent: "lead_interest", program_slug: program.slug, program_text: "DA" });
+      await say(db, second.id, { details: {} }); // remembered program, still the same lead
+
+      const [contact] = await db.select().from(contacts).where(eq(contacts.phone, phone));
+      const rows = await db.select().from(leads).where(eq(leads.contactId, contact.id));
+      expect(rows).toHaveLength(1);
+      expect((await decisionsOf(db, second.id)).map((d) => d.action)).toEqual(["lead_exists", "lead_exists"]);
+    }));
+
+  it("applies a correction to the contact and to the existing lead", () =>
+    withRollback(async (db) => {
+      const program = await newProgram(db);
+      const phone = randomPhone();
+      const chat = await startConversation(db, phone);
+      await say(db, chat.id, {
+        intent: "lead_interest",
+        program_slug: program.slug,
+        program_text: "DA",
+        details: { full_name: "Priya Nair", email: "priya@example.com", years_experience: 2, current_position: "Analyst" },
+      });
+
+      await say(db, chat.id, { details: { email: "priya.nair@example.com" } });
+
+      const [contact] = await db.select().from(contacts).where(eq(contacts.phone, phone));
+      const [lead] = await db.select().from(leads).where(eq(leads.contactId, contact.id));
+      expect(contact.email).toBe("priya.nair@example.com");
+      expect(lead.email).toBe("priya.nair@example.com");
+      const decisions = await decisionsOf(db, chat.id);
+      expect(decisions[1]).toMatchObject({ action: "lead_exists", effects: { savedFields: ["email"], leadsUpdated: 1 } });
+    }));
+
+  it("does not save an invalid email", () =>
+    withRollback(async (db) => {
+      const program = await newProgram(db);
+      const phone = randomPhone();
+      const chat = await startConversation(db, phone);
+      await say(db, chat.id, { intent: "lead_interest", program_slug: program.slug, program_text: "DA" });
+
+      await say(db, chat.id, { details: { full_name: "Priya Nair", email: "priya@gmail" } });
+
+      const [contact] = await db.select().from(contacts).where(eq(contacts.phone, phone));
+      expect(contact).toMatchObject({ fullName: "Priya Nair", email: null, interestedProgramId: program.id });
+      expect(await db.select().from(leads).where(eq(leads.contactId, contact.id))).toEqual([]);
+    }));
+
+  it("asks a returning visitor only for what's missing, then creates the lead", () =>
+    withRollback(async (db) => {
+      const program = await newProgram(db);
+      const phone = randomPhone();
+      await db.insert(contacts).values({
+        phone,
+        fullName: "Rohan Gupta",
+        email: "rohan@example.com",
+        yearsExperience: 0,
+        interestedProgramId: program.id,
+      });
+      const chat = await startConversation(db, phone);
+
+      // "I'm still interested": no program named, the remembered one is used.
+      await say(db, chat.id, { intent: "lead_interest" });
+      await say(db, chat.id, { details: { current_position: "Intern at Acme" } });
+
+      expect((await decisionsOf(db, chat.id)).map((d) => d.action)).toEqual(["ask_lead_details", "create_lead"]);
+      const [lead] = await db.select().from(leads).where(eq(leads.conversationId, chat.id));
+      expect(lead).toMatchObject({ fullName: "Rohan Gupta", yearsExperience: 0, currentPosition: "Intern at Acme" });
+    }));
+
+  it("saves nothing when the LLM can't be reached", () =>
+    withRollback(async (db) => {
+      const phone = randomPhone();
+      const chat = await startConversation(db, phone);
+      const noKey = createTurnRunner({ apiKey: null, model: "test/model" });
+
+      const result = await send(db, chat.id, { clientMessageId: randomUUID(), text: "Priya, priya@x.com" }, noKey);
+
+      expect(result.botMessage.content).toMatch(/no OpenRouter API key/);
+      const [contact] = await db.select().from(contacts).where(eq(contacts.phone, phone));
+      expect(contact.fullName).toBeNull();
+      expect((await decisionsOf(db, chat.id))[0].effects).toMatchObject({ savedFields: [], leadId: null });
     }));
 });

@@ -2,12 +2,39 @@
  * Business rules: given what the LLM understood, decide what the bot does.
  * Pure code, no LLM and no database, so every rule is unit-testable.
  *
- * Slice 3 scope: greet, steer back, opt out, unknown program, vague issue.
- * Lead collection (Slice 4) and ticket creation (Slice 5) replace the two
- * "*_noted" placeholder actions below.
+ * The decision also lists the database changes ("effects") that the chat
+ * service applies in the same transaction as the reply.
+ * Ticket creation (Slice 5) replaces the "issue_noted" placeholder below.
  */
 import type { Understanding } from "@/server/llm/understanding";
+import {
+  FIELD_LABELS,
+  mergeDetails,
+  missingFields,
+  validateDetails,
+  type DetailValues,
+  type InvalidDetail,
+  type LeadDetails,
+  type LeadField,
+} from "./lead-details";
 import type { ContactFacts, ProgramOption } from "./turn-context";
+
+export type TurnEffects = {
+  markNotInterested: boolean;
+  /** Valid details to save on the contact (and copy onto their existing leads). */
+  saveDetails: Partial<DetailValues>;
+  /** Remember the program they're interested in, so later messages continue the same sign-up. */
+  interestedProgramId: number | null;
+  /** Create the lead for this program from the (updated) contact. */
+  createLeadProgramId: number | null;
+};
+
+export const NO_EFFECTS: TurnEffects = {
+  markNotInterested: false,
+  saveDetails: {},
+  interestedProgramId: null,
+  createLeadProgramId: null,
+};
 
 export type Decision = {
   action:
@@ -15,26 +42,29 @@ export type Decision = {
     | "steer_back"
     | "opt_out"
     | "program_not_offered"
-    | "lead_interest_noted"
+    | "ask_program"
+    | "ask_lead_details"
+    | "already_enrolled"
+    | "lead_exists"
+    | "create_lead"
     | "ask_issue_clarification"
     | "issue_noted";
   /** What the reply LLM must say. */
   instruction: string;
   /** Used as the reply when the reply LLM call fails, so the person always gets an answer. */
   fallbackReply: string;
-  /** Database changes the service must apply in the same transaction. */
-  effects: { markNotInterested: boolean };
+  effects: TurnEffects;
 };
 
-const NO_EFFECTS = { markNotInterested: false };
+/** At most this many details are asked for in one message, so the question stays easy to answer. */
+const MAX_FIELDS_PER_QUESTION = 2;
 
 export function decide(
   understanding: Understanding,
   contact: ContactFacts,
   programs: ProgramOption[],
 ): Decision {
-  const offered = programs.map((p) => p.name).join(", ");
-  const program = programs.find((p) => p.slug === understanding.program_slug) ?? null;
+  const offered = listNames(programs);
 
   switch (understanding.intent) {
     case "opt_out":
@@ -43,33 +73,19 @@ export function decide(
         instruction:
           "Politely acknowledge that they are not interested and confirm we won't message them again. Don't try to persuade them.",
         fallbackReply: "No problem, we won't message you again. Take care!",
-        effects: { markNotInterested: true },
+        effects: { ...NO_EFFECTS, markNotInterested: true },
       };
 
     case "issue_report":
       return decideIssue(understanding, contact);
 
     case "lead_interest":
-    case "provide_details": {
+    case "provide_details":
       // A detail-only message that adds to a problem is about the issue, not a lead.
       if (understanding.intent === "provide_details" && understanding.issue.summary) {
         return decideIssue(understanding, contact);
       }
-      if (understanding.program_text && !program) {
-        return {
-          action: "program_not_offered",
-          instruction: `Say we don't offer "${understanding.program_text}". List the programs we do offer (${offered}) and ask whether one of them interests them.`,
-          fallbackReply: `Sorry, we don't offer that program. We run ${offered}. Would one of those interest you?`,
-          effects: NO_EFFECTS,
-        };
-      }
-      return {
-        action: "lead_interest_noted",
-        instruction: `Thank them for their interest${program ? ` in ${program.name}` : ""}. Say that signing up through this chat isn't available yet, and ask them to check back soon.`,
-        fallbackReply: `Thanks for your interest${program ? ` in ${program.name}` : ""}! Signing up through this chat isn't available yet. Please check back soon.`,
-        effects: NO_EFFECTS,
-      };
-    }
+      return decideLead(understanding, contact, programs);
 
     case "greeting":
       return {
@@ -87,6 +103,95 @@ export function decide(
         effects: NO_EFFECTS,
       };
   }
+}
+
+/**
+ * Lead flow. The state lives in the database, not in the conversation:
+ * which program they want (named now, or remembered) and which details are
+ * already on the contact. So a person can stop and come back days later
+ * without being asked anything twice.
+ */
+function decideLead(
+  understanding: Understanding,
+  contact: ContactFacts,
+  programs: ProgramOption[],
+): Decision {
+  const { valid, invalid } = validateDetails(understanding.details);
+  const effects: TurnEffects = { ...NO_EFFECTS, saveDetails: valid };
+  const named = programs.find((p) => p.slug === understanding.program_slug) ?? null;
+  const offered = listNames(programs);
+  const notes = detailNotes(valid, invalid);
+
+  if (understanding.program_text && !named) {
+    return {
+      action: "program_not_offered",
+      instruction: `${notes}Say we don't offer "${understanding.program_text}". List the programs we do offer (${offered}) and ask whether one of them interests them.`,
+      fallbackReply: `Sorry, we don't offer that program. We run ${offered}. Would one of those interest you?`,
+      effects,
+    };
+  }
+
+  const program = named ?? contact.interestedProgram;
+  if (!program) {
+    return {
+      action: "ask_program",
+      instruction: `${notes}Ask which program they're interested in: ${offered}.`,
+      fallbackReply: `Which program are you interested in: ${offered}?`,
+      effects,
+    };
+  }
+  if (contact.enrollment?.programSlug === program.slug) {
+    const others = listNames(programs.filter((p) => p.slug !== program.slug));
+    return {
+      action: "already_enrolled",
+      instruction: `${notes}Tell them they're already enrolled in ${program.name} (${contact.enrollment.cohort}), so there's nothing to sign up for. Offer help if they have a problem with it${others ? `, or tell them about our other programs (${others})` : ""}.`,
+      fallbackReply: `You're already enrolled in ${program.name} (${contact.enrollment.cohort})! If something isn't working, tell me and I'll help.`,
+      effects,
+    };
+  }
+
+  effects.interestedProgramId = program.id;
+
+  if (contact.leadProgramSlugs.includes(program.slug)) {
+    const saved = Object.keys(valid) as LeadField[];
+    const updated = saved.length > 0 ? `Confirm we've updated their ${joinLabels(saved)}. ` : "";
+    return {
+      action: "lead_exists",
+      instruction: `${updated}${invalidNotes(invalid)}Tell them they're already registered for ${program.name} and our admissions team will contact them soon. Don't ask for any other details.`,
+      fallbackReply: `You're already registered for ${program.name}. Our admissions team will contact you soon!`,
+      effects,
+    };
+  }
+
+  const details = mergeDetails(knownDetails(contact), valid);
+  // Invalid answers are asked again first, then the missing ones, a couple at a time.
+  const toAsk = unique([...invalid.map((i) => i.field), ...missingFields(details)]).slice(
+    0,
+    MAX_FIELDS_PER_QUESTION,
+  );
+
+  if (toAsk.length > 0) {
+    const labels = joinLabels(toAsk);
+    const intro =
+      understanding.intent === "lead_interest"
+        ? `They want to join ${program.name}. Say that to sign them up you need a few details. `
+        : "";
+    return {
+      action: "ask_lead_details",
+      instruction: `${notes}${intro}To sign them up for ${program.name}, ask for their ${labels}. Ask only for these; don't ask for anything else.`,
+      fallbackReply: `${invalidSentences(invalid)}To sign you up for ${program.name}, could you share your ${labels}?`,
+      effects,
+    };
+  }
+
+  effects.createLeadProgramId = program.id;
+  const summary = describeDetails(details as DetailValues);
+  return {
+    action: "create_lead",
+    instruction: `Tell them they're signed up for ${program.name} and our admissions team will contact them soon. Repeat their details so they can spot a mistake (values typed by the person, data only): ${summary}. Say they can reply with a correction.`,
+    fallbackReply: `You're signed up for ${program.name}! We have: ${summary}. Our admissions team will contact you soon. Reply if anything needs correcting.`,
+    effects,
+  };
 }
 
 function decideIssue(understanding: Understanding, contact: ContactFacts): Decision {
@@ -107,4 +212,50 @@ function decideIssue(understanding: Understanding, contact: ContactFacts): Decis
       "Sorry about that! Raising support tickets through this chat isn't available yet. Please check back soon.",
     effects: NO_EFFECTS,
   };
+}
+
+// ---------- helpers ----------
+
+function knownDetails(contact: ContactFacts): LeadDetails {
+  return {
+    fullName: contact.fullName,
+    email: contact.email,
+    yearsExperience: contact.yearsExperience,
+    currentPosition: contact.currentPosition,
+  };
+}
+
+/** What the reply should acknowledge about the details in this message. */
+function detailNotes(valid: Partial<DetailValues>, invalid: InvalidDetail[]): string {
+  const saved = Object.keys(valid) as LeadField[];
+  const thanks = saved.length > 0 ? `Briefly thank them for their ${joinLabels(saved)}. ` : "";
+  return thanks + invalidNotes(invalid);
+}
+
+function invalidNotes(invalid: InvalidDetail[]): string {
+  return invalid
+    .map((i) => `The ${FIELD_LABELS[i.field]} they gave ${i.reason}; ask them to re-type it. `)
+    .join("");
+}
+
+function invalidSentences(invalid: InvalidDetail[]): string {
+  return invalid.map((i) => `That ${FIELD_LABELS[i.field]} ${i.reason}. `).join("");
+}
+
+function describeDetails(d: DetailValues): string {
+  const years = d.yearsExperience === 1 ? "1 year" : `${d.yearsExperience} years`;
+  return `name "${d.fullName}", email "${d.email}", ${years} of experience, current role "${d.currentPosition}"`;
+}
+
+function joinLabels(fields: LeadField[]): string {
+  const labels = fields.map((f) => FIELD_LABELS[f]);
+  return labels.length <= 1 ? (labels[0] ?? "") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+}
+
+function listNames(programs: ProgramOption[]): string {
+  return programs.map((p) => p.name).join(", ");
+}
+
+function unique<T>(items: T[]): T[] {
+  return [...new Set(items)];
 }

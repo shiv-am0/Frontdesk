@@ -33,6 +33,8 @@ function contextFor(testCase: EvalCase): TurnContext {
       yearsExperience: null,
       currentPosition: null,
       enrollment: null,
+      interestedProgram: null,
+      leadProgramSlugs: [],
       ...testCase.contact,
     },
     history: testCase.history ?? [],
