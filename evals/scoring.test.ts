@@ -44,6 +44,20 @@ describe("eval scoring", () => {
     expect(forbiddenWords("The learner's OTP never arrives; they checked the inbox", ["he", "her"])).toEqual([]);
   });
 
+  it("scores whether a problem was summarised at all", () => {
+    const actual: Understanding = {
+      intent: "issue_report",
+      program_slug: null,
+      program_text: null,
+      details: { full_name: null, email: null, phone: null, years_experience: null, current_position: null },
+      issue: { summary: "  ", category: null, is_vague: true },
+    };
+    const wantsNone = { id: "x", latest: "", expect: { intent: "issue_report", issue_has_summary: false } };
+    expect(scoreCase(wantsNone, actual)).toEqual({ earned: 2, possible: 2, misses: [] });
+    const invented = { ...actual, issue: { ...actual.issue, summary: "The learner has a login problem." } };
+    expect(scoreCase(wantsNone, invented).misses).toEqual(["issue_has_summary=true"]);
+  });
+
   it("adds a point for a summary without forbidden words", () => {
     const actual: Understanding = {
       intent: "issue_report",

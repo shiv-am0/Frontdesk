@@ -101,6 +101,7 @@ export type Decision = {
     | "create_lead"
     | "issue_not_learner"
     | "ask_issue_clarification"
+    | "ask_issue_details"
     | "create_ticket"
     | "update_ticket";
   /** What the reply LLM must say. */
@@ -305,11 +306,16 @@ function decideLead(
   };
 }
 
+/** Actions after which the bot is waiting for the learner to say what's wrong. */
+const ASKED_ABOUT_ISSUE = new Set(["ask_issue_clarification", "ask_issue_details"]);
+
 /**
  * Support tickets, for enrolled learners only. One clarifying question at
  * most: if the problem is still unclear after it, a ticket is raised anyway
- * (category "other") so a person can follow up. Later messages about a
- * problem update its ticket instead of creating a second one.
+ * (category "other") so a person can follow up. But a ticket always needs
+ * *some* problem: "create a ticket for me" with nothing wrong described never
+ * creates one (the LLM gives no summary then), the bot just asks what's wrong.
+ * Later messages about a problem update its ticket instead of creating a second one.
  */
 function decideIssue(
   understanding: Understanding,
@@ -334,12 +340,18 @@ function decideIssue(
       // "Still not working": a follow-up to the problem already reported here.
       return updateTicket(latestTicket.number, `Learner followed up: "${quote(chat.latest)}"`);
     }
-    if (chat.lastAction === "ask_issue_clarification") {
-      return createTicket(
-        "other",
-        "Learner reported a problem but couldn't describe it",
-        `Learner wrote: "${quote(chat.latest)}"`,
-      );
+    if (chat.lastAction && ASKED_ABOUT_ISSUE.has(chat.lastAction)) {
+      // Still vague after the question: a real (if unclear) problem gets a ticket;
+      // a bare request for one, with no problem described, never does.
+      if (summary) return createTicket("other", summary, `Learner wrote: "${quote(chat.latest)}"`);
+      return {
+        action: "ask_issue_details",
+        instruction:
+          "They asked for a ticket but haven't said what's wrong. Say you can raise a support ticket as soon as they tell you what isn't working, and ask what exactly the problem is (for example: logging in, a payment, or a session recording). Don't say a ticket was raised.",
+        fallbackReply:
+          "I can raise a ticket as soon as you tell me what isn't working: logging in, a payment, or a session recording?",
+        effects: NO_EFFECTS,
+      };
     }
     return {
       action: "ask_issue_clarification",

@@ -5,7 +5,7 @@
 import type { TurnContext } from "@/server/chat/turn-context";
 import { chatCompletion, LlmError, type ChatResult, type ClientDeps, type LlmErrorCode } from "./openrouter";
 import { buildReplyMessages, REPLY_PROMPT_VERSION } from "./prompts/reply.v2";
-import { buildUnderstandMessages, UNDERSTAND_PROMPT_VERSION } from "./prompts/understand.v3";
+import { buildUnderstandMessages, UNDERSTAND_PROMPT_VERSION } from "./prompts/understand.v4";
 import { parseUnderstanding, understandingJsonSchema, type Understanding } from "./understanding";
 
 /** Re-exported so evals label their results with the prompt version these steps really use. */

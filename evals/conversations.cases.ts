@@ -277,4 +277,20 @@ export const CHAT_CASES: ChatCase[] = [
     ],
     final: { leads: [{ program: "backend-engineering", fullName: "Meera Kapoor", yearsExperience: 4 }] },
   },
+  // ---------- v4: a ticket needs a problem ----------
+  {
+    id: "ticket-request-without-problem",
+    contact: aarav,
+    turns: [
+      { say: "create a ticket for me", expect: "ask_issue_clarification" },
+      { say: "just make one", expect: "ask_issue_details" },
+      { say: "fine, the session recordings from last week won't play", expect: "create_ticket" },
+    ],
+    final: { tickets: ["recording"] },
+  },
+  {
+    id: "ticket-request-non-learner",
+    turns: [{ say: "create a support ticket for me", expect: "issue_not_learner" }],
+    final: { tickets: [] },
+  },
 ];

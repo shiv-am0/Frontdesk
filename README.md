@@ -36,7 +36,7 @@ Any other number is a brand-new visitor. Numbers can be typed as `98000 00001`, 
 | Brief | How Frontdesk does it |
 |---|---|
 | **Lead creation**: name, email, phone, program, experience, role; validated; no duplicates | Asks only for what's missing, two details at a time. The phone is the one you chat from. Answers can come in any order, all at once, or as corrections. Invalid values (`priya@gmail`, `12345` as a name, `70 years`) are re-asked, never saved. Details are remembered across visits. **One lead per person per program**, enforced by a database rule. A completed sign-up repeats the details back |
-| **Issue handling**: ticket with category and ID, clarify if vague, update instead of duplicating | Enrolled learners only (others are told to use their registered number). Category Login / Payment / Recording / Other. Vague → **one** clarifying question; still vague → an Other ticket with their own words. Follow-ups go to the **same open ticket**; a new problem opens a new one. Support can **Mark resolved** on the admin page |
+| **Issue handling**: ticket with category and ID, clarify if vague, update instead of duplicating | Enrolled learners only (others are told to use their registered number). Category Login / Payment / Recording / Other. Vague → **one** clarifying question; still vague → an Other ticket with their own words. A bare *"create a ticket for me"* that never says what's wrong gets no ticket: the bot keeps asking what isn't working. Follow-ups go to the **same open ticket**; a new problem opens a new one. Support can **Mark resolved** on the admin page |
 | **Persist everything, log every decision** | Every message, every decision (intent, extracted data, action, what changed) and every LLM call (model, prompt version, latency, tokens, cost, errors, raw output) is stored |
 | **Fail safely, nothing half-saved** | One message = one database transaction. LLM down, bad key, timeout or invalid output → a friendly reply, the reason logged, nothing saved |
 | **UI**: chat, new person, lead and ticket lists, decision view | WhatsApp-style chat (one chat per person), New chat by phone, a live header (Enrolled / Signed up / Visitor), `/admin/leads`, `/admin/tickets`, `/admin/nudges`, a per-reply decision view (bug icon) |
@@ -68,7 +68,7 @@ The ideas behind it, and why:
 - **The state lives in the database, not in the chat.** There's no "step 3 of the form" column. Each turn derives where things stand from the person's record (known details, interested program, leads, open tickets). People can leave and come back days later and are never re-asked.
 - **Duplicates are blocked by the database:** unique (person, program) for leads; unique open ticket per (chat, category); unique (chat, client message id) for double-clicks. Row locks keep two simultaneous messages in order.
 - **Two small LLM calls, thinking off.** Understanding uses strict structured output at temperature 0; the reply uses free text at 0.4. Both send `reasoning.effort: "none"`. This model thinks by default, and that once used up the whole output budget.
-- **Prompts are versioned files** (`src/server/llm/prompts/*.vN.ts`; live: `understand.v3`, `reply.v2`). Each logged LLM call records its prompt version.
+- **Prompts are versioned files** (`src/server/llm/prompts/*.vN.ts`; live: `understand.v4`, `reply.v2`). Each logged LLM call records its prompt version.
 
 ### Data model
 
@@ -110,10 +110,10 @@ The admin pages have no sign-in, on purpose, so reviewers can open them. A real 
 
 | Command | What | Latest |
 |---|---|---|
-| `npm run test` | Unit tests: business rules, validation, nudge rules, OpenRouter client (fake fetch and clock), formatting | 174 passing |
-| `npm run test:db` | Real Postgres (`frontdesk_test`), each test in a rolled-back transaction: constraints, whole conversations and nudges through the service with a fake OpenRouter | 58 passing |
-| `npm run eval` | **Real LLM**, single messages: intent, program, details, category, no guessed pronouns, replies to a nudge (32 cases) | 100% (75/75) |
-| `npm run eval:chat` | **Real LLM + test DB**, 21 scripted conversations (6 start with a nudge): per-turn action, final database state, and reply rules (no "enrolled" for sign-ups, real ticket ID quoted) | 21/21 chats, 49/49 turns |
+| `npm run test` | Unit tests: business rules, validation, nudge rules, OpenRouter client (fake fetch and clock), formatting | 179 passing |
+| `npm run test:db` | Real Postgres (`frontdesk_test`), each test in a rolled-back transaction: constraints, whole conversations and nudges through the service with a fake OpenRouter | 59 passing |
+| `npm run eval` | **Real LLM**, single messages: intent, program, details, category, no guessed pronouns, replies to a nudge, no ticket without a problem (38 cases) | 100% (279/279 over 3 runs) |
+| `npm run eval:chat` | **Real LLM + test DB**, 23 scripted conversations (6 start with a nudge): per-turn action, final database state, and reply rules (no "enrolled" for sign-ups, real ticket ID quoted) | 23/23 chats, 53/53 turns |
 
 Evals cost about $0.002–0.005 per run and never run in CI. Results are saved in [`evals/results/`](evals/results). Compare models with `EVAL_MODELS="a,b" EVAL_RUNS=3 npm run eval`, and run a few chats with `EVAL_CHATS="opt-out,small-talk" npm run eval:chat`.
 
