@@ -260,15 +260,50 @@ describe("decide: tickets", () => {
     expect(d.effects.ticket).toBeNull();
   });
 
-  it("raises an 'other' ticket when it's still vague after the clarifying question", () => {
-    const d = decide(issue(null, null), learner, programs, chat({ lastAction: "ask_issue_clarification", latest: "idk, it just doesn't work" }));
+  /** A vague but real complaint: the LLM still summarises what they said. */
+  const vague = (summary: string) =>
+    understanding({ intent: "issue_report", issue: { summary, category: "other", is_vague: true } });
+
+  it("raises an 'other' ticket when a real problem is still vague after the clarifying question", () => {
+    const d = decide(
+      vague("The learner says something is broken but has not said what."),
+      learner,
+      programs,
+      chat({ lastAction: "ask_issue_clarification", latest: "idk, it just doesn't work" }),
+    );
     expect(d.action).toBe("create_ticket");
     expect(d.effects.ticket).toEqual({
       kind: "create",
       category: "other",
-      summary: "Learner reported a problem but couldn't describe it",
+      summary: "The learner says something is broken but has not said what.",
       details: 'Learner wrote: "idk, it just doesn\'t work"',
     });
+  });
+
+  it("asks a vague-but-real problem's clarifying question first, like any vague issue", () => {
+    const d = decide(vague("The learner says it is not working."), learner, programs, chat());
+    expect(d.action).toBe("ask_issue_clarification");
+  });
+
+  it.each(["ask_issue_clarification", "ask_issue_details"])(
+    "never raises a ticket when no problem was described, even after %s",
+    (lastAction) => {
+      const d = decide(issue(null, null), learner, programs, chat({ lastAction, latest: "just make one" }));
+      expect(d.action).toBe("ask_issue_details");
+      expect(d.effects).toEqual(NO_EFFECTS);
+      expect(d.instruction).toContain("Don't say a ticket was raised");
+    },
+  );
+
+  it("raises the ticket once they finally describe it after ask_issue_details", () => {
+    const d = decide(
+      vague("The learner says the app is broken."),
+      learner,
+      programs,
+      chat({ lastAction: "ask_issue_details", latest: "the app is just broken" }),
+    );
+    expect(d.action).toBe("create_ticket");
+    expect(d.effects.ticket).toMatchObject({ kind: "create", category: "other" });
   });
 
   it("raises a ticket with the ID placeholder for a clear problem", () => {
@@ -331,8 +366,14 @@ describe("decide: tickets", () => {
   });
 
   it("keeps a very long message short on the ticket", () => {
-    const d = decide(issue(null, null), learner, programs, chat({ lastAction: "ask_issue_clarification", latest: "x ".repeat(400) }));
+    const d = decide(
+      vague("The learner says something is wrong."),
+      learner,
+      programs,
+      chat({ lastAction: "ask_issue_clarification", latest: "x ".repeat(400) }),
+    );
     const ticket = d.effects.ticket;
+    expect(ticket?.kind).toBe("create");
     expect(ticket?.kind === "create" && ticket.details.length).toBeLessThanOrEqual(320);
   });
 });

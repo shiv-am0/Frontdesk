@@ -16,6 +16,8 @@ export function scoreCase(testCase: EvalCase, actual: Understanding | null): Cas
     ["current_position", actual?.details.current_position],
     ["issue_category", actual?.issue.category],
     ["issue_is_vague", actual?.issue.is_vague],
+    // Whether any problem was summarised at all (a bare "create a ticket" must have none).
+    ["issue_has_summary", actual ? Boolean(actual.issue.summary?.trim()) : undefined],
   ];
   for (const [name, value] of fields) {
     if (name in expected) checks.push([name, expected[name] as Expected, value]);

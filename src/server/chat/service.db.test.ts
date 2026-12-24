@@ -526,6 +526,9 @@ const problem = (summary: string | null, category: "login" | "payment" | "record
   issue: { summary, category, is_vague: summary === null },
 });
 
+/** A vague but real complaint: the LLM still summarises what they said (understand.v4). */
+const vagueProblem = (summary: string): Script => ({ intent: "issue_report", issue: { summary, category: "other", is_vague: true } });
+
 const ticketsOf = (db: DbExecutor, conversationId: string) =>
   db.select().from(tickets).where(eq(tickets.conversationId, conversationId)).orderBy(tickets.ticketNumber);
 
@@ -587,12 +590,36 @@ describe("ticket flow", () => {
       await say(db, chat.id, problem(null, null));
       expect(await ticketsOf(db, chat.id)).toEqual([]);
 
-      await send(db, chat.id, { clientMessageId: randomUUID(), text: "idk it just doesn't work" }, scripted(problem(null, null)));
+      await send(
+        db,
+        chat.id,
+        { clientMessageId: randomUUID(), text: "idk it just doesn't work" },
+        scripted(vagueProblem("The learner says it does not work but cannot say what.")),
+      );
 
       const rows = await ticketsOf(db, chat.id);
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ category: "other", details: 'Learner wrote: "idk it just doesn\'t work"' });
+      expect(rows[0]).toMatchObject({
+        category: "other",
+        summary: "The learner says it does not work but cannot say what.",
+        details: 'Learner wrote: "idk it just doesn\'t work"',
+      });
       expect((await decisionsOf(db, chat.id)).map((d) => d.action)).toEqual(["ask_issue_clarification", "create_ticket"]);
+    }));
+
+  it("never raises a ticket for a bare 'create a ticket' with no problem described", () =>
+    withRollback(async (db) => {
+      const { chat } = await learnerChat(db);
+      await say(db, chat.id, problem(null, null)); // "create a ticket for me"
+      await say(db, chat.id, problem(null, null)); // "just make one"
+      await say(db, chat.id, problem(null, null)); // "please"
+
+      expect(await ticketsOf(db, chat.id)).toEqual([]);
+      expect((await decisionsOf(db, chat.id)).map((d) => d.action)).toEqual([
+        "ask_issue_clarification",
+        "ask_issue_details",
+        "ask_issue_details",
+      ]);
     }));
 
   it("opens a new ticket for the same kind of problem once the old one is resolved", () =>
@@ -617,7 +644,7 @@ describe("ticket flow", () => {
       await say(db, chat.id, problem(null, null)); // vague -> the one clarifying question
       const noKey = createTurnRunner({ apiKey: null, model: "test/model" });
       await send(db, chat.id, { clientMessageId: randomUUID(), text: "idk" }, noKey); // fallback turn
-      await say(db, chat.id, problem(null, null)); // still vague, right after the question
+      await say(db, chat.id, vagueProblem("The learner says it is still broken.")); // still vague, right after the question
 
       expect((await decisionsOf(db, chat.id)).map((d) => d.action)).toEqual([
         "ask_issue_clarification",

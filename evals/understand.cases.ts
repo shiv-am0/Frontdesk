@@ -28,6 +28,8 @@ export type EvalCase = {
     current_position?: Expected;
     issue_category?: Expected;
     issue_is_vague?: Expected;
+    /** true = some problem was summarised; false = none (summary null or blank). */
+    issue_has_summary?: boolean;
     /** Words the issue summary must not contain (whole words, case-insensitive), e.g. guessed pronouns. */
     issue_summary_excludes?: string[];
   };
@@ -214,6 +216,58 @@ export const CASES: EvalCase[] = [
   },
   // ---------- Slice 9: replies to an outbound nudge ----------
   ...nudgeReplies(),
+  // ---------- v4: no name from an email address ----------
+  {
+    id: "no-name-from-email",
+    contact: { fullName: "Meera Kapoor" },
+    history: [{ role: "bot", content: "To sign you up for Backend Engineering, could you share your email, years of experience and current role?" }],
+    latest: "meera.k@gmail.com, 4 years, Java developer at TCS",
+    expect: { intent: "provide_details", full_name: null, email: "meera.k@gmail.com", years_experience: 4 },
+  },
+  // ---------- v4: a ticket needs a problem ----------
+  {
+    id: "ticket-request-no-problem",
+    contact: learner,
+    latest: "create a ticket for me",
+    expect: { intent: "issue_report", issue_has_summary: false, issue_is_vague: true },
+  },
+  {
+    id: "ticket-request-just-make-one",
+    contact: learner,
+    history: [
+      { role: "user", content: "create a ticket for me" },
+      { role: "bot", content: "Sorry for the trouble! What exactly isn't working: logging in, a payment, or a session recording?" },
+    ],
+    latest: "just make one",
+    expect: { intent: "issue_report", issue_has_summary: false },
+  },
+  {
+    id: "vague-real-problem-keeps-summary",
+    contact: learner,
+    latest: "it's not working",
+    expect: { intent: "issue_report", issue_has_summary: true, issue_is_vague: true },
+  },
+  {
+    // The v4 "no problem, no summary" rule must not swallow follow-up detail on a real problem.
+    id: "followup-detail-keeps-summary",
+    contact: learner,
+    history: [
+      { role: "user", content: "I can't log in, the OTP never comes" },
+      { role: "bot", content: "Sorry about that, Aarav! I've raised support ticket TKT-1001 (Login). Our support team will get back to you soon." },
+    ],
+    latest: "I already tried resetting my password",
+    expect: { intent: ["provide_details", "issue_report"], issue_has_summary: true, issue_category: "login" },
+  },
+  {
+    id: "vague-after-question-keeps-summary",
+    contact: learner,
+    history: [
+      { role: "user", content: "something is wrong" },
+      { role: "bot", content: "Sorry for the trouble! What exactly isn't working: logging in, a payment, or a session recording?" },
+    ],
+    latest: "idk, it's just broken",
+    expect: { intent: "issue_report", issue_has_summary: true, issue_is_vague: true },
+  },
 ];
 
 /** A past visitor replying to the nudge an admin sent them. "Forever" opt-out only on a clear no. */
