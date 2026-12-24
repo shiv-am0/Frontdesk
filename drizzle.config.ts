@@ -7,7 +7,10 @@ if (existsSync(".env")) {
   process.loadEnvFile(".env");
 }
 
-const databaseUrl = process.env.DATABASE_URL;
+// Migrations need a direct connection, not a pooler (Neon docs). On Vercel with
+// Neon, DATABASE_URL is pooled and DATABASE_URL_UNPOOLED is direct; locally
+// only DATABASE_URL is set, and it is direct.
+const databaseUrl = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 if (!databaseUrl) {
   throw new Error("DATABASE_URL is not set. Copy .env.example to .env first.");
 }

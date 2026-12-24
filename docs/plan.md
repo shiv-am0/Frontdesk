@@ -75,7 +75,7 @@ Each turn locks the conversation row so concurrent messages cannot race.
 | 5 ✅ | Ticket flow + unit tests | ticket ID in reply; later context updates it |
 | 6 ✅ | Admin: leads, tickets, per-message decision timeline | any conversation debuggable |
 | 7 ✅ | Edge-case hardening + eval set (scripted conversations) | eval set passes on chosen model |
-| 8 | Deploy + README (setup, design, AI-agent workflow) | hosted link works with reviewer key |
+| 8 🚧 | Deploy + README (setup, design, AI-agent workflow) | hosted link works with reviewer key |
 | 9 | Bonus: nudge flow | opt-outs respected |
 
 ## Open questions
