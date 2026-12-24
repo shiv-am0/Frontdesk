@@ -27,8 +27,17 @@ export type ChatRequest = {
   messages: LlmMessage[];
   /** When set, the model must answer with JSON matching this schema (structured outputs). */
   jsonSchema?: { name: string; schema: Record<string, unknown> };
+  /**
+   * Output budget. Reasoning ("thinking") tokens count against it too, so a
+   * model that thinks at length can use it all and return no answer.
+   */
   maxCompletionTokens: number;
   temperature?: number;
+  /**
+   * OpenRouter's `reasoning.effort`. "none" turns thinking off; some models
+   * (e.g. the default one) think at "high" effort unless told otherwise.
+   */
+  reasoningEffort?: "none" | "low" | "high";
   /** Absolute time (ms since epoch) after which no new attempt or wait starts. */
   deadline: number;
 };
@@ -113,6 +122,10 @@ const responseBody = z.object({
       prompt_tokens: z.number().optional(),
       completion_tokens: z.number().optional(),
       cost: z.number().optional(),
+      completion_tokens_details: z
+        .object({ reasoning_tokens: z.number().nullable().optional() })
+        .nullable()
+        .optional(),
     })
     .optional(),
 });
@@ -234,7 +247,8 @@ async function attemptOnce(
       ok: false,
       failure: {
         code: "empty_output",
-        message: `Model returned no text (finish_reason: ${choice?.finish_reason ?? "unknown"})`,
+        // Say where the budget went: an empty answer with "length" usually means it was spent thinking.
+        message: `Model returned no text (finish_reason: ${choice?.finish_reason ?? "unknown"}, reasoning tokens: ${body.usage?.completion_tokens_details?.reasoning_tokens ?? "unknown"})`,
         retryable: false, // OpenRouter docs: retrying an empty/length-exhausted answer doesn't help
         rawOutput: truncate(text),
       },
@@ -263,6 +277,9 @@ function buildBody(request: ChatRequest): Record<string, unknown> {
     max_completion_tokens: request.maxCompletionTokens,
     temperature: request.temperature ?? 0,
   };
+  if (request.reasoningEffort) {
+    body.reasoning = { effort: request.reasoningEffort };
+  }
   if (request.jsonSchema) {
     body.response_format = {
       type: "json_schema",

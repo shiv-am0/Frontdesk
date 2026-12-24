@@ -195,3 +195,11 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 
 - **Decision:** The bot never marks anyone enrolled (enrolled = paid and placed in a cohort, set by staff). The header shows **Enrolled · Program · Cohort** for learners, **Signed up · Program** for each lead, or **Visitor**, and updates after every message (the send API now returns the updated contact).
 - **Reason:** A completed sign-up is a lead for the sales team, not an enrollment; treating it as one would let anyone become a "learner" who can raise tickets.
+
+## 2026-12-24: LLM calls run with thinking turned off
+
+- **Problem (found in manual testing):** a clear message got the "couldn't process that" fallback. The stored response showed `finish_reason: length` with no content: OpenRouter had routed to a provider that ran the model in reasoning ("thinking") mode, which spent the whole 600-token output budget debating the intent. Reasoning tokens count against the output budget.
+- **Facts checked (2026-12-24):** OpenRouter's models API lists this model as `reasoning: { default_enabled: true, default_effort: "high", mandatory: false }`, with `"none"` among supported efforts, and every provider for it accepts the `reasoning` parameter (so `require_parameters` doesn't shrink the pool). OpenRouter's reasoning docs: `effort: "none"` disables reasoning; `exclude: true` only hides it.
+- **Decision:** both calls send `reasoning: { effort: "none" }` (filling a form and phrasing a reply need no thinking). Output budgets raised as a backstop for a provider that thinks anyway: understand 600 → 1500, reply 300 → 800 (worst case about $0.0005 per call at the default model's price). The empty-output error now records how many tokens went to reasoning. Empty answers are still not retried.
+- **Evidence:** eval (3 runs, 17 cases) still 100% (141/141), median 1.05 s (was 1.2 s), $0.0025 (was $0.0042). Live: understand used about 70 output tokens (was avg 174, max 312) and replies about 50 (was avg 141, max 299, right at the old 300 cap).
+- **Constraint:** a different `OPENROUTER_MODEL` must accept the `reasoning` parameter and allow `"none"` (noted in `.env.example`); otherwise the understand call finds no provider and every turn falls back.
