@@ -12,7 +12,7 @@ import {
   type LlmCallRecord,
   type StepErrorCode,
 } from "@/server/llm/steps";
-import { decide } from "./decide";
+import { decide, NO_EFFECTS, type TurnEffects } from "./decide";
 import type { TurnContext } from "./turn-context";
 
 export type BotTurn = {
@@ -24,7 +24,7 @@ export type BotTurn = {
     error: string | null;
   };
   llmCalls: LlmCallRecord[];
-  effects: { markNotInterested: boolean };
+  effects: TurnEffects;
 };
 
 export type TurnRunner = (ctx: TurnContext) => Promise<BotTurn>;
@@ -95,6 +95,6 @@ function fallbackTurn(code: StepErrorCode | "no_api_key", llmCalls: LlmCallRecor
     reply: FALLBACK_REPLIES[code],
     decision: { intent: null, action: "fallback", extracted: {}, error: code },
     llmCalls,
-    effects: { markNotInterested: false },
+    effects: NO_EFFECTS,
   };
 }

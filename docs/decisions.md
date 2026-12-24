@@ -132,3 +132,24 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 
 - **Decision:** The visitor's key is saved in localStorage after OpenRouter confirms it (`/api/llm/check-key` -> `GET /api/v1/key`), and sent in an `x-openrouter-key` header with each message. A server key from `.env` is the fallback.
 - **Trade-off:** Any script running on the page could read localStorage (XSS risk). Acceptable for a demo with no third-party scripts; reviewers are advised to use a key with a credit limit. For the public demo, leave the server key empty so visitors must bring their own.
+
+## 2026-12-24: Lead-flow state is derived from the database, not stored
+
+- **Decision:** No "flow step" column. Each turn works out where the sign-up stands from the contact: the program they're interested in (`interested_program_id`, set whenever they name one), the details already on the contact, and the leads they already have.
+- **Alternatives:** A per-conversation state machine (`collecting_email`, ...).
+- **Reason:** Nothing to get out of sync. A person can leave and come back in a new chat days later and is never asked for a detail twice. Nudges (Slice 9) reuse the same facts.
+
+## 2026-12-24: How lead details are collected
+
+- **Decision:** Ask for at most 2 missing details per message, always in the same order (name, email, years, role); invalid answers are re-asked first, with the reason. Validation is code (`chat/lead-details.ts`): the LLM copies what was typed, code decides whether it's usable. The lead is created as soon as everything is known, with no separate "confirm?" step. The confirmation reply repeats the details so mistakes can be corrected. A correction later also updates leads already created. The lead's phone is the chat's phone; a number typed in a message is ignored.
+- **Reason:** Fewest messages while staying easy to answer. A wrong email in a sales record helps no one, so corrections flow through.
+
+## 2026-12-24: The contact row is locked for each turn
+
+- **Decision:** After locking the conversation, a turn also locks the contact (`SELECT ... FOR UPDATE`). Lock order is always conversation, then contact.
+- **Reason:** Two chats with the same person (two tabs) could otherwise both see "no lead yet". The unique `(contact_id, program_id)` constraint still backs this up, and the insert uses `ON CONFLICT DO NOTHING` so a lost race keeps the existing lead instead of failing the turn. A fixed lock order prevents deadlocks.
+
+## 2026-12-24: Each decision records what it changed
+
+- **Decision:** `bot_decisions.effects` (jsonb, migration 0004): saved field names, leads updated, interested program, created lead id, opt-out applied. Field names and ids only; the values are already in `extracted`.
+- **Reason:** "What did this message change?" is answerable from one row, which the Slice 6 timeline needs.

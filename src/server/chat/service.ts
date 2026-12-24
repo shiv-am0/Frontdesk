@@ -7,7 +7,7 @@ import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { DbExecutor } from "@/db";
-import { botDecisions, contacts, conversations, llmCalls, messages, programs } from "@/db/schema";
+import { botDecisions, contacts, conversations, leads, llmCalls, messages, programs } from "@/db/schema";
 import type {
   ChatMessage,
   ContactSummary,
@@ -18,6 +18,8 @@ import type {
 import { normalizePhone } from "@/lib/phone";
 import { NotFoundError, ValidationError } from "@/server/errors";
 import type { TurnRunner } from "./bot";
+import type { TurnEffects } from "./decide";
+import type { LeadField } from "./lead-details";
 import type { TurnContext } from "./turn-context";
 
 // ---------- mapping helpers ----------
@@ -195,6 +197,15 @@ export async function sendMessage(
     // network retry). Return the original reply instead of answering twice.
     if (!userRow) return replayTurn(tx, conversationId, input.clientMessageId);
 
+    // Also lock the person. Two chats with the same person (say, two browser
+    // tabs) could otherwise both see "no lead yet" and race to create one.
+    // Lock order is always conversation, then contact, so turns can't deadlock.
+    await tx
+      .select({ id: contacts.id })
+      .from(contacts)
+      .where(eq(contacts.id, conversation.contactId))
+      .for("update");
+
     const context = await loadTurnContext(tx, conversation.contactId, conversationId, userRow);
     const turn = await runTurn(context);
 
@@ -203,6 +214,8 @@ export async function sendMessage(
       .values({ conversationId, role: "bot", content: turn.reply })
       .returning();
 
+    const applied = await applyEffects(tx, conversation.contactId, conversationId, turn.effects);
+
     const [decision] = await tx
       .insert(botDecisions)
       .values({
@@ -210,6 +223,7 @@ export async function sendMessage(
         messageId: userRow.id,
         replyMessageId: botRow.id,
         ...turn.decision,
+        effects: applied,
       })
       .returning({ id: botDecisions.id });
 
@@ -217,13 +231,6 @@ export async function sendMessage(
       await tx
         .insert(llmCalls)
         .values(turn.llmCalls.map((call) => ({ ...call, decisionId: decision.id })));
-    }
-
-    if (turn.effects.markNotInterested) {
-      await tx
-        .update(contacts)
-        .set({ notInterestedAt: new Date() })
-        .where(and(eq(contacts.id, conversation.contactId), isNull(contacts.notInterestedAt)));
     }
 
     await tx
@@ -235,12 +242,113 @@ export async function sendMessage(
   });
 }
 
+/** What a turn actually changed. Stored on bot_decisions.effects: names and ids, never values. */
+export type AppliedEffects = {
+  savedFields: LeadField[];
+  /** Existing leads that got the corrected details. */
+  leadsUpdated: number;
+  interestedProgramId: number | null;
+  /** The lead created by this turn, if any. */
+  leadId: string | null;
+  markedNotInterested: boolean;
+};
+
+/** Applies the decided database changes. Runs inside the turn's transaction. */
+async function applyEffects(
+  tx: DbExecutor,
+  contactId: string,
+  conversationId: string,
+  effects: TurnEffects,
+): Promise<AppliedEffects> {
+  const savedFields = Object.keys(effects.saveDetails) as LeadField[];
+  const contactChanges = {
+    ...effects.saveDetails,
+    ...(effects.interestedProgramId !== null && { interestedProgramId: effects.interestedProgramId }),
+  };
+  if (Object.keys(contactChanges).length > 0) {
+    await tx.update(contacts).set(contactChanges).where(eq(contacts.id, contactId));
+  }
+
+  // A correction ("actually my email is ...") also fixes leads already handed to sales.
+  let leadsUpdated = 0;
+  if (savedFields.length > 0) {
+    const updated = await tx
+      .update(leads)
+      .set(effects.saveDetails)
+      .where(eq(leads.contactId, contactId))
+      .returning({ id: leads.id });
+    leadsUpdated = updated.length;
+  }
+
+  const leadId =
+    effects.createLeadProgramId === null
+      ? null
+      : await createLead(tx, contactId, conversationId, effects.createLeadProgramId);
+
+  let markedNotInterested = false;
+  if (effects.markNotInterested) {
+    const marked = await tx
+      .update(contacts)
+      .set({ notInterestedAt: new Date() })
+      .where(and(eq(contacts.id, contactId), isNull(contacts.notInterestedAt)))
+      .returning({ id: contacts.id });
+    markedNotInterested = marked.length > 0;
+  }
+
+  return {
+    savedFields,
+    leadsUpdated,
+    interestedProgramId: effects.interestedProgramId,
+    leadId,
+    markedNotInterested,
+  };
+}
+
+/**
+ * Creates the lead from the contact as it is now (details were just saved).
+ * The unique (contact, program) constraint is the final guard against duplicates;
+ * with the contact row locked it should never be hit, and if it is, the existing
+ * lead stands and null is returned.
+ */
+async function createLead(
+  tx: DbExecutor,
+  contactId: string,
+  conversationId: string,
+  programId: number,
+): Promise<string | null> {
+  const [contact] = await tx
+    .select({
+      phone: contacts.phone,
+      fullName: contacts.fullName,
+      email: contacts.email,
+      yearsExperience: contacts.yearsExperience,
+      currentPosition: contacts.currentPosition,
+    })
+    .from(contacts)
+    .where(eq(contacts.id, contactId));
+  const { phone, fullName, email, yearsExperience, currentPosition } = contact;
+  if (fullName === null || email === null || yearsExperience === null || currentPosition === null) {
+    // decide() only asks for a lead when every detail is known, so this is a bug.
+    // Throwing rolls the whole turn back instead of saving a half-finished state.
+    throw new Error("Lead requested but the contact's details are incomplete");
+  }
+
+  const [lead] = await tx
+    .insert(leads)
+    .values({ contactId, programId, conversationId, phone, fullName, email, yearsExperience, currentPosition })
+    .onConflictDoNothing({ target: [leads.contactId, leads.programId] })
+    .returning({ id: leads.id });
+  return lead?.id ?? null;
+}
+
 async function loadTurnContext(
   db: DbExecutor,
   contactId: string,
   conversationId: string,
   latest: MessageRow,
 ): Promise<TurnContext> {
+  const enrolled = alias(programs, "enrolled_program");
+  const interested = alias(programs, "interested_program");
   const [contact] = await db
     .select({
       phone: contacts.phone,
@@ -248,12 +356,23 @@ async function loadTurnContext(
       email: contacts.email,
       yearsExperience: contacts.yearsExperience,
       currentPosition: contacts.currentPosition,
-      enrolledProgram: programs.name,
+      enrolledSlug: enrolled.slug,
+      enrolledProgram: enrolled.name,
       enrolledCohort: contacts.enrolledCohort,
+      interestedId: interested.id,
+      interestedSlug: interested.slug,
+      interestedName: interested.name,
     })
     .from(contacts)
-    .leftJoin(programs, eq(programs.id, contacts.enrolledProgramId))
+    .leftJoin(enrolled, eq(enrolled.id, contacts.enrolledProgramId))
+    .leftJoin(interested, eq(interested.id, contacts.interestedProgramId))
     .where(eq(contacts.id, contactId));
+
+  const leadPrograms = await db
+    .select({ slug: programs.slug })
+    .from(leads)
+    .innerJoin(programs, eq(programs.id, leads.programId))
+    .where(eq(leads.contactId, contactId));
 
   // Newest N before the latest message, then flipped to oldest-first.
   const recent = await db
@@ -264,7 +383,7 @@ async function loadTurnContext(
     .limit(HISTORY_LIMIT);
 
   const programOptions = await db
-    .select({ slug: programs.slug, name: programs.name })
+    .select({ id: programs.id, slug: programs.slug, name: programs.name })
     .from(programs)
     .orderBy(programs.id);
 
@@ -276,9 +395,18 @@ async function loadTurnContext(
       yearsExperience: contact.yearsExperience,
       currentPosition: contact.currentPosition,
       enrollment:
-        contact.enrolledProgram && contact.enrolledCohort
-          ? { program: contact.enrolledProgram, cohort: contact.enrolledCohort }
+        contact.enrolledSlug && contact.enrolledProgram && contact.enrolledCohort
+          ? {
+              programSlug: contact.enrolledSlug,
+              program: contact.enrolledProgram,
+              cohort: contact.enrolledCohort,
+            }
           : null,
+      interestedProgram:
+        contact.interestedId !== null && contact.interestedSlug && contact.interestedName
+          ? { id: contact.interestedId, slug: contact.interestedSlug, name: contact.interestedName }
+          : null,
+      leadProgramSlugs: leadPrograms.map((row) => row.slug),
     },
     history: recent.reverse(),
     latest: latest.content,

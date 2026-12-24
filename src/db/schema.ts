@@ -162,6 +162,9 @@ export const botDecisions = pgTable(
     action: text("action").notNull(),
     // Short reason when the turn fell back to a safe reply (e.g. "llm_timeout").
     error: text("error"),
+    // What this turn changed in the database: field names and ids, not values
+    // (the values are in `extracted`). Shape: AppliedEffects in chat/service.ts.
+    effects: jsonb("effects").notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [index("bot_decisions_conversation_id_idx").on(t.conversationId)],

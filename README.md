@@ -30,7 +30,13 @@ Open http://localhost:3000. Health check: http://localhost:3000/api/health
 
 The bot needs an OpenRouter API key. Either put `OPENROUTER_API_KEY=sk-or-v1-...` in `.env` (used for everyone on this server), or click the **key icon** in the sidebar and enter your own key (BYOK: kept only in your browser, sent with each message, never stored on the server). Get a key at https://openrouter.ai/keys; setting a credit limit on it (e.g. $1) is a good safety cap.
 
-Lead collection and support tickets arrive in later slices; until then the bot says those aren't available yet.
+### Signing up for a program (lead flow)
+
+Say you want a program ("I want to join data analytics"). The bot asks for what it doesn't know yet, two details at a time: full name, email, years of experience, current role. Your phone number is the one you're chatting from. You can answer in any order, several at once, or correct something later ("actually my email is ..."). Invalid answers (an email like `priya@gmail`) are not saved; the bot asks again. Once everything is known it creates the lead and repeats your details back. Details are remembered across chats, so nobody is asked twice, and the same person can't get two leads for the same program.
+
+Try it with seed data: `+919800000006` (Rohan) only lacks a current role, so the bot asks one question and the lead is created. `+919800000001` (Aarav, enrolled in Data Analytics) is told he's already enrolled there, but can sign up for another program.
+
+Support tickets arrive in a later slice; until then the bot says those aren't available yet.
 
 ## How the bot handles a message
 
@@ -38,7 +44,7 @@ Lead collection and support tickets arrive in later slices; until then the bot s
 2. **Decide** (code, `src/server/chat/decide.ts`): business rules pick the action. The LLM never saves anything.
 3. **Reply** (LLM call 2): the model turns the action into a natural message. If that call fails, a fixed reply is used.
 
-Every turn is logged: `bot_decisions` (intent, extracted details, action, error) and `llm_calls` (model, latency, tokens, cost, raw output). If the LLM is unreachable, the key is missing or wrong, or the output is invalid, the person still gets a sensible reply and the reason is logged.
+Every turn is logged: `bot_decisions` (intent, extracted details, action, error, and `effects`: what it changed in the database) and `llm_calls` (model, latency, tokens, cost, raw output). If the LLM is unreachable, the key is missing or wrong, or the output is invalid, the person still gets a sensible reply and the reason is logged.
 
 ## API
 
@@ -55,7 +61,7 @@ Errors always look like `{ "error": { "code": "invalid_request", "message": "...
 
 ## Seed data
 
-`npm run db:seed` is safe to re-run; it resets the seeded contacts to this state. Use these phone numbers to start chats:
+`npm run db:seed` is safe to re-run; it resets the seeded contacts to this state (and removes their leads). Use these phone numbers to start chats:
 
 | Phone | Who | State |
 |---|---|---|

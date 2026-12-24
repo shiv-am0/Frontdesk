@@ -32,13 +32,13 @@ export type EvalCase = {
 
 const learner: Partial<ContactFacts> = {
   fullName: "Aarav Sharma",
-  enrollment: { program: "Data Analytics", cohort: "Cohort 12" },
+  enrollment: { programSlug: "data-analytics", program: "Data Analytics", cohort: "Cohort 12" },
 };
 
 export const PROGRAMS = [
-  { slug: "product-management", name: "Product Management" },
-  { slug: "data-analytics", name: "Data Analytics" },
-  { slug: "backend-engineering", name: "Backend Engineering" },
+  { id: 1, slug: "product-management", name: "Product Management" },
+  { id: 2, slug: "data-analytics", name: "Data Analytics" },
+  { id: 3, slug: "backend-engineering", name: "Backend Engineering" },
 ];
 
 export const CASES: EvalCase[] = [

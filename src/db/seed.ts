@@ -6,7 +6,7 @@
  * relative imports with .ts extensions instead of the "@/..." alias.
  */
 import { existsSync } from "node:fs";
-import { sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
@@ -127,6 +127,13 @@ async function main(): Promise<void> {
           .values(values)
           .onConflictDoUpdate({ target: schema.contacts.phone, set: values });
       }
+
+      // Seeded contacts start without leads, so remove leads made while testing them.
+      const seeded = tx
+        .select({ id: schema.contacts.id })
+        .from(schema.contacts)
+        .where(inArray(schema.contacts.phone, CONTACTS.map((c) => c.phone)));
+      await tx.delete(schema.leads).where(inArray(schema.leads.contactId, seeded));
     });
 
     console.log(`Seeded ${PROGRAMS.length} programs and ${CONTACTS.length} contacts.`);
