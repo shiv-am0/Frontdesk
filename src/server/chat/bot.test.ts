@@ -60,6 +60,17 @@ describe("bot turn", () => {
     ]);
   });
 
+  it("turns thinking off on both LLM calls, so the output budget goes to the answer", async () => {
+    const openRouter = fakeOpenRouter([answer(JSON.stringify(greeting)), answer("Hi!")]);
+    const { apply } = recordApply();
+    await createTurnRunner(settings, openRouter)(ctx, apply);
+
+    expect(openRouter.requests.map((r) => (r as unknown as Record<string, unknown>).reasoning)).toEqual([
+      { effort: "none" },
+      { effort: "none" },
+    ]);
+  });
+
   it("asks for a key when none is configured, without calling the LLM", async () => {
     const run = createTurnRunner({ apiKey: null, model: "test/model" }, fakeOpenRouter([]));
     const { apply, calls } = recordApply();

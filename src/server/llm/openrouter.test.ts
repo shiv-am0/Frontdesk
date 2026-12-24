@@ -149,6 +149,28 @@ describe("chatCompletion", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("says when an empty answer's budget went to thinking", async () => {
+    // What a reasoning provider returned in manual testing: all tokens spent thinking, no content.
+    const thoughtOnly = ok(null, {
+      choices: [{ message: { content: null }, finish_reason: "length" }],
+      usage: { prompt_tokens: 900, completion_tokens: 600, completion_tokens_details: { reasoning_tokens: 600 } },
+    });
+    const { deps, request } = fakeDeps([thoughtOnly]);
+    await expect(chatCompletion(request(), deps)).rejects.toMatchObject({
+      code: "empty_output",
+      message: "Model returned no text (finish_reason: length, reasoning tokens: 600)",
+    });
+  });
+
+  it("sends reasoning.effort only when asked", async () => {
+    const { deps, calls, request } = fakeDeps([ok("a"), ok("b")]);
+    await chatCompletion(request({ reasoningEffort: "none" }), deps);
+    await chatCompletion(request(), deps);
+
+    expect(JSON.parse(String(calls[0].init.body)).reasoning).toEqual({ effort: "none" });
+    expect(JSON.parse(String(calls[1].init.body))).not.toHaveProperty("reasoning");
+  });
+
   it("never puts the API key in an error message", async () => {
     const { deps, request } = fakeDeps([httpError(401, "Invalid API key")]);
     const error = await chatCompletion(request(), deps).catch((e: unknown) => e);

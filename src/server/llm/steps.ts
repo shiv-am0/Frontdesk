@@ -50,7 +50,12 @@ export async function understandMessage(
         model: settings.model,
         messages: buildUnderstandMessages(ctx),
         jsonSchema: { name: "understanding", schema: understandingJsonSchema() },
-        maxCompletionTokens: 600, // caps cost per call; the JSON answer needs ~150
+        // Filling a form needs no thinking; thinking also uses the output budget
+        // and once left an answer empty (see docs/decisions.md).
+        reasoningEffort: "none",
+        // The JSON answer needs ~150-250 tokens. The headroom only matters if a
+        // provider thinks anyway; worst case ~$0.0005 at the default model's price.
+        maxCompletionTokens: 1500,
         deadline,
       },
       deps,
@@ -83,7 +88,8 @@ export async function writeReply(
         apiKey: settings.apiKey,
         model: settings.model,
         messages: buildReplyMessages(ctx, instruction),
-        maxCompletionTokens: 300,
+        reasoningEffort: "none",
+        maxCompletionTokens: 800, // a reply is ~100 tokens; headroom in case a provider thinks anyway
         temperature: 0.4, // a little variety so replies don't sound canned
         deadline,
       },
