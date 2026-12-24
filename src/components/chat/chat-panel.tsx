@@ -4,7 +4,6 @@ import { ArrowLeftIcon, BugIcon, SendHorizontalIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -13,6 +12,7 @@ import type { DecisionTrace } from "@/lib/admin/contracts";
 import { ApiError, chatApi, errorMessage } from "@/lib/chat/api-client";
 import { MAX_MESSAGE_LENGTH, type ConversationDetail } from "@/lib/chat/contracts";
 import { ContactAvatar } from "./contact-avatar";
+import { ContactStatus } from "./contact-status";
 import { formatCost, totalCost } from "./decision-format";
 import { DecisionTraceView, showDecisionsSetting } from "./decision-trace";
 import { contactTitle, formatPhone } from "./format";
@@ -98,6 +98,12 @@ export function ChatPanel({ conversationId, onActivity }: Props) {
         result.userMessage,
         result.botMessage,
       ]);
+      // The turn may have changed who this person is (name learned, signed up).
+      setLoad((current) =>
+        current.kind === "ready"
+          ? { ...current, conversation: { ...current.conversation, contact: result.contact } }
+          : current,
+      );
       onActivity();
       if (showDecisions) loadTraces();
     } catch {
@@ -165,19 +171,7 @@ export function ChatPanel({ conversationId, onActivity }: Props) {
             <p className="truncate text-xs text-muted-foreground">{formatPhone(contact.phone)}</p>
           )}
         </div>
-        {contact.enrollment ? (
-          <>
-            <Badge variant="secondary" className="hidden max-w-[45%] truncate sm:inline-flex">
-              Enrolled · {contact.enrollment.program} · {contact.enrollment.cohort}
-            </Badge>
-            {/* Narrow screens: the full label would squeeze the name. */}
-            <Badge variant="secondary" className="sm:hidden">
-              Learner
-            </Badge>
-          </>
-        ) : (
-          <Badge variant="outline">Visitor</Badge>
-        )}
+        <ContactStatus contact={contact} />
         <Button
           variant={showDecisions ? "secondary" : "ghost"}
           size="icon-sm"

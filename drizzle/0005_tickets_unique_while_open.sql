@@ -1,0 +1,2 @@
+ALTER TABLE "tickets" DROP CONSTRAINT "tickets_conversation_category_uq";--> statement-breakpoint
+CREATE UNIQUE INDEX "tickets_open_conversation_category_uq" ON "tickets" USING btree ("conversation_id","category") WHERE "tickets"."status" = 'open';

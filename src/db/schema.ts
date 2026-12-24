@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -261,9 +262,13 @@ export const tickets = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    // "Same issue in one conversation" = same category in the same conversation.
-    // A second message about it updates this ticket instead of creating another.
-    unique("tickets_conversation_category_uq").on(t.conversationId, t.category),
+    // "Same issue" = same category in the same conversation, while the ticket is
+    // open: a second message about it updates the open ticket instead of
+    // creating another. Once support resolves it, a new problem of the same
+    // kind opens a new ticket (a person keeps one chat forever).
+    uniqueIndex("tickets_open_conversation_category_uq")
+      .on(t.conversationId, t.category)
+      .where(sql`${t.status} = 'open'`),
     index("tickets_contact_id_idx").on(t.contactId),
   ],
 );

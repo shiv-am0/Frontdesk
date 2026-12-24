@@ -36,6 +36,13 @@
       "when": 1798057539841,
       "tag": "0004_bot_decision_effects",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798106334600,
+      "tag": "0005_tickets_unique_while_open",
+      "breakpoints": true
     }
   ]
 }

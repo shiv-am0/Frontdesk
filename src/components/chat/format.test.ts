@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { contactInitials, contactTitle, formatPhone } from "./format";
 
-const visitor = { phone: "+919800000005", fullName: null, enrollment: null };
-const learner = { phone: "+919800000001", fullName: "Aarav Sharma", enrollment: null };
+const visitor = { phone: "+919800000005", fullName: null, enrollment: null, leadPrograms: [] };
+const learner = { phone: "+919800000001", fullName: "Aarav Sharma", enrollment: null, leadPrograms: [] };
 
 describe("chat display helpers", () => {
   it("formats Indian numbers in readable groups and leaves others alone", () => {

@@ -44,12 +44,21 @@ function toChatMessage(row: MessageRow): ChatMessage {
   };
 }
 
+/** Names of the programs this contact has signed up for (leads), oldest first. */
+const leadProgramNames = sql<string[]>`coalesce((
+  SELECT json_agg(p.name ORDER BY l.created_at)
+  FROM ${leads} l
+  JOIN ${programs} p ON p.id = l.program_id
+  WHERE l.contact_id = ${contacts.id}
+), '[]'::json)`;
+
 /** Columns needed for a ContactSummary. Requires `programs` left-joined on the enrolled program. */
 const contactSummaryColumns = {
   phone: contacts.phone,
   fullName: contacts.fullName,
   enrolledProgram: programs.name,
   enrolledCohort: contacts.enrolledCohort,
+  leadPrograms: leadProgramNames,
 };
 
 type ContactSummaryRow = {
@@ -57,6 +66,7 @@ type ContactSummaryRow = {
   fullName: string | null;
   enrolledProgram: string | null;
   enrolledCohort: string | null;
+  leadPrograms: string[];
 };
 
 function toContactSummary(row: ContactSummaryRow): ContactSummary {
@@ -67,20 +77,30 @@ function toContactSummary(row: ContactSummaryRow): ContactSummary {
       row.enrolledProgram && row.enrolledCohort
         ? { program: row.enrolledProgram, cohort: row.enrolledCohort }
         : null,
+    leadPrograms: row.leadPrograms,
   };
+}
+
+async function loadContactSummary(db: DbExecutor, contactId: string): Promise<ContactSummary> {
+  const [row] = await db
+    .select(contactSummaryColumns)
+    .from(contacts)
+    .leftJoin(programs, eq(programs.id, contacts.enrolledProgramId))
+    .where(eq(contacts.id, contactId));
+  return toContactSummary(row);
 }
 
 // ---------- use cases ----------
 
 /**
- * Opens a new conversation for a phone number, like opening a WhatsApp chat.
- * The contact is created on first contact and reused after that, so details
- * collected in earlier chats are kept.
+ * Opens the chat for a phone number, like WhatsApp: one chat per person. A
+ * known number reopens that person's most recent chat; a new number creates
+ * the contact and an empty chat. `created` says which happened.
  */
 export async function startConversation(
   db: DbExecutor,
   rawPhone: string,
-): Promise<ConversationDetail> {
+): Promise<{ conversation: ConversationDetail; created: boolean }> {
   const phone = normalizePhone(rawPhone);
   if (!phone) {
     throw new ValidationError(
@@ -92,18 +112,33 @@ export async function startConversation(
     // Insert-if-missing in one statement: safe even if two chats open at once.
     await tx.insert(contacts).values({ phone }).onConflictDoNothing({ target: contacts.phone });
 
-    const [contact] = await tx
-      .select({ id: contacts.id, ...contactSummaryColumns })
+    // Lock the person, so two "New chat" clicks for the same new number can't
+    // both see "no chat yet" and create two. (Older data may still hold several
+    // chats per person, so this isn't a DB constraint; see docs/decisions.md.)
+    const [{ contactId }] = await tx
+      .select({ contactId: contacts.id })
       .from(contacts)
-      .leftJoin(programs, eq(programs.id, contacts.enrolledProgramId))
-      .where(eq(contacts.phone, phone));
+      .where(eq(contacts.phone, phone))
+      .for("update");
+
+    const [existing] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.contactId, contactId))
+      .orderBy(desc(conversations.updatedAt))
+      .limit(1);
+    if (existing) {
+      return { conversation: await getConversation(tx, existing.id), created: false };
+    }
 
     const [conversation] = await tx
       .insert(conversations)
-      .values({ contactId: contact.id })
+      .values({ contactId })
       .returning({ id: conversations.id });
-
-    return { id: conversation.id, contact: toContactSummary(contact), messages: [] };
+    return {
+      conversation: { id: conversation.id, contact: await loadContactSummary(tx, contactId), messages: [] },
+      created: true,
+    };
   });
 }
 
@@ -204,7 +239,7 @@ export async function sendMessage(
 
     // No row back = this clientMessageId was already handled (double click,
     // network retry). Return the original reply instead of answering twice.
-    if (!userRow) return replayTurn(tx, conversationId, input.clientMessageId);
+    if (!userRow) return replayTurn(tx, conversationId, conversation.contactId, input.clientMessageId);
 
     // Also lock the person. Two chats with the same person (say, two browser
     // tabs) could otherwise both see "no lead yet" and race to create one.
@@ -255,7 +290,13 @@ export async function sendMessage(
       .set({ updatedAt: new Date() })
       .where(eq(conversations.id, conversationId));
 
-    return { userMessage: toChatMessage(userRow), botMessage: toChatMessage(botRow), duplicate: false };
+    return {
+      userMessage: toChatMessage(userRow),
+      botMessage: toChatMessage(botRow),
+      duplicate: false,
+      // The person as they are now: a new name, sign-up or ticket shows at once.
+      contact: await loadContactSummary(tx, conversation.contactId),
+    };
   });
 }
 
@@ -343,13 +384,19 @@ async function applyTicket(
     .set({
       // Append the note on a new line; concat_ws skips the empty first value.
       details: sql`concat_ws(${"\n"}::text, nullif(${tickets.details}, ''), ${effect.note}::text)`,
-      status: "open",
     })
-    .where(and(eq(tickets.conversationId, conversationId), eq(tickets.ticketNumber, effect.ticketNumber)))
+    .where(
+      and(
+        eq(tickets.conversationId, conversationId),
+        eq(tickets.ticketNumber, effect.ticketNumber),
+        eq(tickets.status, "open"),
+      ),
+    )
     .returning({ number: tickets.ticketNumber });
   if (!row) {
-    // decide() only updates tickets it was shown for this conversation, so this is a bug.
-    throw new Error(`Ticket ${effect.ticketNumber} not found in this conversation`);
+    // decide() only updates open tickets it was shown for this conversation, and
+    // the conversation is locked, so this is a bug. Throwing saves nothing.
+    throw new Error(`Open ticket ${effect.ticketNumber} not found in this conversation`);
   }
   return { number: row.number, created: false };
 }
@@ -435,7 +482,8 @@ async function loadTurnContext(
   const ticketRows = await db
     .select({ number: tickets.ticketNumber, category: tickets.category })
     .from(tickets)
-    .where(eq(tickets.conversationId, conversationId))
+    // Resolved tickets are done: a new message about the same kind of problem opens a new ticket.
+    .where(and(eq(tickets.conversationId, conversationId), eq(tickets.status, "open")))
     .orderBy(tickets.ticketNumber);
 
   const [previous] = await db
@@ -483,6 +531,7 @@ async function loadTurnContext(
 async function replayTurn(
   db: DbExecutor,
   conversationId: string,
+  contactId: string,
   clientMessageId: string,
 ): Promise<SendMessageResult> {
   const reply = alias(messages, "reply");
@@ -501,5 +550,10 @@ async function replayTurn(
     // Can't happen while message + reply are written in one transaction.
     throw new Error(`Stored turn for client message ${clientMessageId} has no reply`);
   }
-  return { userMessage: toChatMessage(row.user), botMessage: toChatMessage(row.bot), duplicate: true };
+  return {
+    userMessage: toChatMessage(row.user),
+    botMessage: toChatMessage(row.bot),
+    duplicate: true,
+    contact: await loadContactSummary(db, contactId),
+  };
 }

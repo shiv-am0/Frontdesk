@@ -35,6 +35,8 @@ export type ContactSummary = {
   fullName: string | null;
   /** Set only for enrolled learners. */
   enrollment: { program: string; cohort: string } | null;
+  /** Programs this person signed up for through the bot (leads), oldest first. Not enrollments. */
+  leadPrograms: string[];
 };
 
 export type ChatMessage = {
@@ -62,6 +64,8 @@ export type SendMessageResult = {
   botMessage: ChatMessage;
   /** True when this clientMessageId was already processed; nothing new was saved. */
   duplicate: boolean;
+  /** The person after this turn (new name, sign-ups), so the chat header stays current. */
+  contact: ContactSummary;
 };
 
 export type ApiErrorBody = {

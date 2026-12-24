@@ -128,13 +128,27 @@ async function main(): Promise<void> {
           .onConflictDoUpdate({ target: schema.contacts.phone, set: values });
       }
 
-      // Seeded contacts start without leads or tickets, so remove those made while testing them.
+      // Seeded contacts start with no chats, leads or tickets, so remove what was
+      // made while testing them. Children first, because of the foreign keys.
+      // Other phone numbers are never touched.
       const seeded = tx
         .select({ id: schema.contacts.id })
         .from(schema.contacts)
         .where(inArray(schema.contacts.phone, CONTACTS.map((c) => c.phone)));
+      const seededChats = tx
+        .select({ id: schema.conversations.id })
+        .from(schema.conversations)
+        .where(inArray(schema.conversations.contactId, seeded));
+      const seededDecisions = tx
+        .select({ id: schema.botDecisions.id })
+        .from(schema.botDecisions)
+        .where(inArray(schema.botDecisions.conversationId, seededChats));
+      await tx.delete(schema.llmCalls).where(inArray(schema.llmCalls.decisionId, seededDecisions));
+      await tx.delete(schema.botDecisions).where(inArray(schema.botDecisions.conversationId, seededChats));
       await tx.delete(schema.leads).where(inArray(schema.leads.contactId, seeded));
       await tx.delete(schema.tickets).where(inArray(schema.tickets.contactId, seeded));
+      await tx.delete(schema.messages).where(inArray(schema.messages.conversationId, seededChats));
+      await tx.delete(schema.conversations).where(inArray(schema.conversations.contactId, seeded));
     });
 
     console.log(`Seeded ${PROGRAMS.length} programs and ${CONTACTS.length} contacts.`);

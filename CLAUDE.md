@@ -26,7 +26,7 @@ Next.js 16 (App Router, `src/`, Cache Components on) + TypeScript, PostgreSQL 18
 - `src/lib/chat/contracts.ts`: request schemas + response types shared by API and UI
 - `src/components/ui/`: shadcn components (base-nova preset, Base UI underneath). Add more with `npx shadcn@4.24.1 add <name>`; don't hand-edit unless needed
 - `src/components/chat/`: chat UI (client components); `decision-trace.tsx` = per-reply debug view
-- `src/server/admin/queries.ts`: read-only admin queries; `src/app/admin/*` + `src/components/admin/*`: leads/tickets pages (server components: `await connection()` inside `<Suspense>`)
+- `src/server/admin/queries.ts`: read-only admin queries; `src/server/admin/tickets.ts` = resolve a ticket (Server Action in `src/app/admin/tickets/actions.ts`); `src/app/admin/*` + `src/components/admin/*`: leads/tickets pages (server components: `await connection()` inside `<Suspense>`)
 
 ## Rules
 - The LLM only extracts intent and details. Business rules and all DB writes live in code; the LLM never triggers a write.
