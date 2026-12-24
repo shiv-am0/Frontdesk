@@ -275,3 +275,15 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 - **Reason:** support shouldn't receive empty tickets, and asking for a ticket is not a problem report. Keywords would miss Hinglish and paraphrases; the LLM already reads the message, so it reports whether any problem was described, and code decides.
 - **Caught by the evals while drafting v4 (fixed before commit):** the first draft made the model drop the summary on follow-up detail ("I already tried resetting my password" → sent to the sign-up flow, 2 of 4 runs), so v4 now says follow-up detail keeps a summary. A conversation run also showed the model reading "Meera" out of `meera.k@gmail.com` and overwriting the known full name (1 of 6 runs), so v4 also says never take a name from an email. Both have eval cases.
 - **Evidence:** understand eval v4 100% over 3 runs (279/279, 38 cases, 6 new incl. `issue_has_summary` checks); conversation eval 23/23 chats, 53/53 turns (2 new chats).
+
+## 2026-12-25: Cost report from the stored LLM calls (`/admin/usage`)
+
+- **Decision:** a Usage admin page built only from SQL aggregates over `llm_calls` (cost as OpenRouter reports it in `usage.cost`) and `bot_decisions`: totals for 24 h / 7 days / all time, by step, model, bot action and IST day, and the 10 most expensive chats. The `chat.turn` log line also gets `turnCostUsd`.
+- **Alternatives:** an external observability tool (Langfuse, Helicone); computing cost from token counts and a price table.
+- **Reason:** every call's cost is already stored with the decision it belongs to, so "where is the money going" is a few GROUP BYs, with no new dependency and no price table to keep up to date. With BYOK the page shows usage, not one bill: each call is charged to the key that sent it.
+
+## 2026-12-25: Result cards worked out from `bot_decisions.effects`
+
+- **Decision:** a reply that created a lead or created/updated a ticket shows a card under its text (Signed up · Program; TKT-1004 · Login · Open/Resolved). The card is derived when messages are read: the reply's decision says what it changed, and two batched queries fetch the lead's program and the ticket's current status.
+- **Alternatives:** a `card` JSON column on `messages`; the reply LLM formatting the card.
+- **Reason:** no migration and nothing to keep in sync; the ticket card shows the live status after support resolves it; the LLM never decides what a card says. No confetti: a support chat should stay calm.

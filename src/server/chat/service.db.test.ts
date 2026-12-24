@@ -674,3 +674,56 @@ describe("ticket flow", () => {
       expect(result.botMessage.content).toContain(`TKT-${ticket.ticketNumber}`);
     }));
 });
+
+describe("result cards", () => {
+  it("puts a lead card on the reply that signed them up, on send and on reload", () =>
+    withRollback(async (db) => {
+      const program = await newProgram(db);
+      const chat = await openChat(db, randomPhone());
+      const sent = await say(db, chat.id, {
+        intent: "lead_interest",
+        program_slug: program.slug,
+        program_text: "DA",
+        details: { full_name: "Priya Nair", email: "priya@example.com", years_experience: 2, current_position: "Analyst" },
+      });
+
+      expect(sent.botMessage.card).toEqual({ kind: "lead", program: "Data Analytics" });
+      const reloaded = await getConversation(db, chat.id);
+      expect(reloaded.messages.map((m) => m.card)).toEqual([null, { kind: "lead", program: "Data Analytics" }]);
+    }));
+
+  it("shows the ticket card with its live status, and 'added to' for a follow-up", () =>
+    withRollback(async (db) => {
+      const { chat } = await learnerChat(db);
+      const created = await say(db, chat.id, problem("The learner's OTP never arrives", "login"));
+      const number = created.botMessage.card?.kind === "ticket" ? created.botMessage.card.ticketNumber : -1;
+      expect(created.botMessage.card).toEqual({
+        kind: "ticket",
+        ticketNumber: number,
+        category: "login",
+        status: "open",
+        created: true,
+      });
+
+      const followUp = await say(db, chat.id, problem("The learner already reset the password", "login"));
+      expect(followUp.botMessage.card).toMatchObject({ ticketNumber: number, created: false, status: "open" });
+
+      await db.update(tickets).set({ status: "resolved" }).where(eq(tickets.ticketNumber, number));
+      const cards = (await getConversation(db, chat.id)).messages.flatMap((m) => (m.card ? [m.card] : []));
+      expect(cards).toEqual([
+        { kind: "ticket", ticketNumber: number, category: "login", status: "resolved", created: true },
+        { kind: "ticket", ticketNumber: number, category: "login", status: "resolved", created: false },
+      ]);
+    }));
+
+  it("gives a double-submitted message's replay the same card", () =>
+    withRollback(async (db) => {
+      const { chat } = await learnerChat(db);
+      const input = { clientMessageId: randomUUID(), text: "OTP never comes" };
+      const first = await send(db, chat.id, input, scripted(problem("The learner's OTP never arrives", "login")));
+      const again = await send(db, chat.id, input, scripted(problem("The learner's OTP never arrives", "login")));
+
+      expect(again.duplicate).toBe(true);
+      expect(again.botMessage.card).toEqual(first.botMessage.card);
+    }));
+});

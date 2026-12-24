@@ -41,6 +41,11 @@ export async function POST(
   });
 }
 
+function turnCost(turn: BotTurn): number | null {
+  const costs = turn.llmCalls.map((call) => call.costUsd).filter((cost) => cost !== null);
+  return costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
+}
+
 /** One structured line per turn. No message text, no personal details, no key. */
 function logTurn(requestId: string, conversationId: string, keySource: string, turn: BotTurn) {
   console.info(
@@ -56,6 +61,8 @@ function logTurn(requestId: string, conversationId: string, keySource: string, t
       savedFields: turn.applied.savedFields,
       leadCreated: turn.applied.leadId !== null,
       ticket: turn.applied.ticket,
+      // What this turn cost in total (null when no call reported a cost), so log search can sum spend.
+      turnCostUsd: turnCost(turn),
       llmCalls: turn.llmCalls.map((call) => ({
         purpose: call.purpose,
         status: call.status,

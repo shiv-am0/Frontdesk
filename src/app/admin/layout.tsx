@@ -5,7 +5,7 @@ import { AdminNav } from "@/components/admin/admin-nav";
 import { Button } from "@/components/ui/button";
 
 /**
- * Admin pages for the demo: leads, tickets (with "Mark resolved") and nudges.
+ * Admin pages for the demo: leads, tickets (with "Mark resolved"), nudges and LLM usage.
  * No sign-in on purpose, so reviewers can see what the bot saved and try the
  * nudge flow (see docs/decisions.md); a real deployment would protect these routes.
  */

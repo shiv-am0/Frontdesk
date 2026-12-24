@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { ChatMessage } from "@/lib/chat/contracts";
 import { cn } from "@/lib/utils";
 import { formatTimestamp } from "./format";
+import { MessageCardView } from "./message-card";
 
 /** A message as the browser sees it: saved, or still on its way. */
 export type LocalMessage = ChatMessage & {
@@ -40,6 +41,7 @@ export function MessageBubble({
           </p>
         )}
         <p className="break-words whitespace-pre-wrap">{message.content}</p>
+        {message.card && <MessageCardView card={message.card} />}
         <div
           className={cn(
             "mt-1 flex items-center justify-end gap-1 text-[0.7rem]",

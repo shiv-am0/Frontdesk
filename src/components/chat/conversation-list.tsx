@@ -33,8 +33,8 @@ export function ConversationList({ conversations, activeId, error, onRetry, onOp
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Admin: leads, tickets and nudges"
-            title="Admin: leads, tickets and nudges"
+            aria-label="Admin: leads, tickets, nudges and usage"
+            title="Admin: leads, tickets, nudges and usage"
             nativeButton={false}
             render={<Link href="/admin/leads" />}
           >
