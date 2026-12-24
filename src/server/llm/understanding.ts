@@ -9,7 +9,8 @@
 import { z } from "zod";
 
 export const INTENTS = [
-  "lead_interest", // wants to learn about / join a program
+  "lead_interest", // wants to join a program, or says yes to signing up
+  "program_question", // asks about a program (content, schedule, fees...) without asking to join
   "issue_report", // reports a problem (login, payment, recording, ...)
   "provide_details", // mainly answering with personal or issue details
   "opt_out", // not interested / don't contact me

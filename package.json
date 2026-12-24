@@ -15,7 +15,8 @@
     "db:studio": "drizzle-kit studio",
     "db:seed": "node src/db/seed.ts",
     "test:db": "vitest run --project db",
-    "eval": "vitest run --project eval --silent=false"
+    "eval": "vitest run --project eval --silent=false",
+    "eval:chat": "vitest run --project eval-chat --silent=false"
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",

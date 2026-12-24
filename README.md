@@ -95,9 +95,15 @@ npm run lint
 npm run typecheck
 npm run test       # unit tests, no database needed
 npm run test:db    # database tests; needs `docker compose up`, uses the frontdesk_test database
-npm run eval       # real LLM calls (costs a little): scores the "understand" prompt, saves to evals/results/
+npm run eval       # real LLM calls (costs a little): scores the "understand" step on single messages
+npm run eval:chat  # real LLM calls + test database: runs whole scripted conversations end to end
 ```
 
-`npm run eval` reads `OPENROUTER_API_KEY` from `.env`. Compare models with `EVAL_MODELS="model-a,model-b" EVAL_RUNS=3 npm run eval`.
+Both evals read `OPENROUTER_API_KEY` from `.env`, save results to `evals/results/`, and never run in CI. Compare models with `EVAL_MODELS="model-a,model-b" EVAL_RUNS=3 npm run eval`.
+
+- **`npm run eval`** (25 cases, about $0.002 per run): does the model read single messages right (intent, program, details, issue category, no guessed pronouns in ticket summaries)?
+- **`npm run eval:chat`** (15 chats, 39 turns, about $0.004 per run): whole conversations through the real chat service against the test database (rolled back, nothing kept). For each turn it checks the bot's action; at the end it checks the database (leads with their values, tickets, opt-out, nobody enrolled by the bot); it also checks that sign-up replies never say "enrolled" and that ticket replies quote the real ticket ID. Run a few chats with `EVAL_CHATS="opt-out,small-talk" npm run eval:chat`.
+
+Latest results (default model): understand 100% (204/204 over 3 runs); conversations 15/15 chats, 39/39 turns.
 
 CI: GitHub Actions (`.github/workflows/ci.yml`) runs install, lint, typecheck, unit tests, database tests (against a Postgres 18 service container) and `npm run build` on every pull request and every push to `main`.

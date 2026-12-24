@@ -12,7 +12,7 @@ import { expect, it } from "vitest";
 
 import { DEFAULT_OPENROUTER_MODEL } from "@/env";
 import type { TurnContext } from "@/server/chat/turn-context";
-import { UNDERSTAND_PROMPT_VERSION } from "@/server/llm/prompts/understand.v1";
+import { UNDERSTAND_PROMPT_VERSION } from "@/server/llm/prompts/understand.v2";
 import { understandMessage } from "@/server/llm/steps";
 import { scoreCase } from "./scoring";
 import { CASES, PROGRAMS, type EvalCase } from "./understand.cases";

@@ -611,6 +611,22 @@ describe("ticket flow", () => {
       expect(rows[0].details).toBe(""); // the resolved ticket was not touched
     }));
 
+  it("doesn't let an LLM outage use up the one clarifying question", () =>
+    withRollback(async (db) => {
+      const { chat } = await learnerChat(db);
+      await say(db, chat.id, problem(null, null)); // vague -> the one clarifying question
+      const noKey = createTurnRunner({ apiKey: null, model: "test/model" });
+      await send(db, chat.id, { clientMessageId: randomUUID(), text: "idk" }, noKey); // fallback turn
+      await say(db, chat.id, problem(null, null)); // still vague, right after the question
+
+      expect((await decisionsOf(db, chat.id)).map((d) => d.action)).toEqual([
+        "ask_issue_clarification",
+        "fallback",
+        "create_ticket",
+      ]);
+      expect((await ticketsOf(db, chat.id)).map((t) => t.category)).toEqual(["other"]);
+    }));
+
   it("does not raise a ticket for someone who isn't enrolled", () =>
     withRollback(async (db) => {
       const chat = await openChat(db, randomPhone());

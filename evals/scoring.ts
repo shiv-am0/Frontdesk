@@ -24,6 +24,13 @@ export function scoreCase(testCase: EvalCase, actual: Understanding | null): Cas
   const misses = actual
     ? checks.filter(([, want, got]) => !matches(want, got)).map(([name, , got]) => `${name}=${JSON.stringify(got)}`)
     : ["no valid answer"];
+
+  // One more point: the summary must avoid these words (e.g. guessed pronouns).
+  if (expected.issue_summary_excludes) {
+    checks.push(["issue_summary_excludes", null, null]);
+    const found = actual ? forbiddenWords(actual.issue.summary ?? "", expected.issue_summary_excludes) : [];
+    if (actual && found.length > 0) misses.push(`issue_summary contains ${found.join(", ")}`);
+  }
   return { earned: actual ? checks.length - misses.length : 0, possible: checks.length, misses };
 }
 
@@ -33,4 +40,10 @@ export function matches(want: Expected | string[], got: unknown): boolean {
   if (typeof want === "number") return typeof got === "number" && Math.abs(got - want) < 0.01;
   if (typeof want === "boolean") return got === want;
   return typeof got === "string" && got.toLowerCase().includes(want.toLowerCase());
+}
+
+/** Which of `words` appear in `text` as whole words, case-insensitive. */
+export function forbiddenWords(text: string, words: string[]): string[] {
+  const tokens = new Set(text.toLowerCase().match(/[a-z']+/g) ?? []);
+  return words.filter((word) => tokens.has(word.toLowerCase()));
 }

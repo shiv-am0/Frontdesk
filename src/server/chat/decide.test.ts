@@ -96,7 +96,7 @@ describe("decide: lead flow", () => {
   it("asks a new visitor for the first two details and remembers the program", () => {
     const d = decide(interest(), visitor, programs);
     expect(d.action).toBe("ask_lead_details");
-    expect(d.instruction).toContain("To sign them up for Product Management, ask for their full name and email address.");
+    expect(d.instruction).toContain("They want to join Product Management; say you need a few details to sign them up. Ask for their full name and email address.");
     expect(d.instruction).not.toContain("years");
     expect(d.effects).toEqual({
       markNotInterested: false,
@@ -121,14 +121,14 @@ describe("decide: lead flow", () => {
       programs,
     );
     expect(d.action).toBe("ask_lead_details");
-    expect(d.instruction).toContain("Data Analytics, ask for their years of work experience and current role (job title, or student).");
+    expect(d.instruction).toContain("We're signing them up for Data Analytics. Ask for their years of work experience and current role (job title, or student).");
     expect(d.effects.saveDetails).toEqual({ fullName: "Priya Nair", email: "priya@example.com" });
   });
 
   it("never asks again for details already on file", () => {
     const d = decide(interest(), almostComplete, programs);
     expect(d.action).toBe("ask_lead_details");
-    expect(d.instruction).toContain("ask for their current role (job title, or student).");
+    expect(d.instruction).toContain("Ask for their current role (job title, or student).");
     expect(d.instruction).not.toMatch(/full name|email address|years of work/);
   });
 
@@ -175,7 +175,7 @@ describe("decide: lead flow", () => {
     expect(d.action).toBe("ask_lead_details");
     expect(d.effects.saveDetails).toEqual({ fullName: "Priya Nair" });
     expect(d.instruction).toContain("The email address they gave doesn't look like a complete email address");
-    expect(d.instruction).toContain("ask for their email address and years of work experience.");
+    expect(d.instruction).toContain("Ask for their email address and years of work experience.");
     expect(d.fallbackReply).toMatch(/^That email address doesn't look like a complete email address\./);
   });
 
@@ -244,6 +244,7 @@ describe("decide: tickets", () => {
     latest: "it's not working",
     tickets: [],
     lastAction: null,
+    hasHistory: true,
     ...overrides,
   });
 
@@ -333,5 +334,62 @@ describe("decide: tickets", () => {
     const d = decide(issue(null, null), learner, programs, chat({ lastAction: "ask_issue_clarification", latest: "x ".repeat(400) }));
     const ticket = d.effects.ticket;
     expect(ticket?.kind === "create" && ticket.details.length).toBeLessThanOrEqual(320);
+  });
+});
+
+describe("decide: program questions and short greetings", () => {
+  const question = (overrides: Partial<Understanding> = {}) =>
+    understanding({ intent: "program_question", program_slug: "data-analytics", program_text: "data analytics", ...overrides });
+  const chat: ChatFacts = { latest: "", tickets: [], lastAction: null, hasHistory: false };
+
+  it("answers honestly, offers to sign up, and remembers the program, without creating a lead", () => {
+    const d = decide(question(), visitor, programs, chat);
+    expect(d.action).toBe("answer_program_question");
+    expect(d.instruction).toContain("don't have details like curriculum, schedule or fees");
+    expect(d.instruction).toContain("Don't make up any program facts");
+    expect(d.instruction).toContain("Offer to sign them up for Data Analytics");
+    expect(d.instruction).toContain("ask for their full name and email address");
+    expect(d.effects).toMatchObject({ interestedProgramId: da.id, createLeadProgramId: null });
+  });
+
+  it("only asks whether to sign up when every detail is already known", () => {
+    const known = { ...almostComplete, currentPosition: "Analyst" };
+    const d = decide(question(), known, programs, chat);
+    expect(d.instruction).toContain("Ask whether they'd like you to sign them up for Data Analytics");
+    expect(d.effects.createLeadProgramId).toBeNull();
+  });
+
+  it("asks which program when the question names none", () => {
+    const d = decide(question({ program_slug: null, program_text: null }), visitor, programs, chat);
+    expect(d.action).toBe("answer_program_question");
+    expect(d.instruction).toContain("Ask which program they're asking about");
+  });
+
+  it("still says a program we don't run isn't offered", () => {
+    const d = decide(question({ program_slug: null, program_text: "UX design" }), visitor, programs, chat);
+    expect(d.action).toBe("program_not_offered");
+  });
+
+  it("tells someone already registered that the team will answer", () => {
+    const d = decide(question(), { ...visitor, leadProgramSlugs: [da.slug] }, programs, chat);
+    expect(d.action).toBe("answer_program_question");
+    expect(d.instruction).toContain("already registered for Data Analytics");
+    expect(d.instruction).toContain("Don't ask for any details");
+  });
+
+  it("points a learner asking about their own program to the learning platform", () => {
+    const d = decide(question(), learner, programs, chat);
+    expect(d.action).toBe("answer_program_question");
+    expect(d.instruction).toContain("learning platform");
+    expect(d.effects).toEqual(NO_EFFECTS);
+  });
+
+  it("keeps a thank-you or goodbye in an ongoing chat short", () => {
+    const first = decide(understanding({ intent: "greeting" }), visitor, programs, chat);
+    const later = decide(understanding({ intent: "greeting" }), visitor, programs, { ...chat, hasHistory: true });
+    expect(first.instruction).toContain("Product Management, Data Analytics");
+    expect(later.action).toBe("greet");
+    expect(later.instruction).toContain("Reply briefly");
+    expect(later.instruction).not.toContain("Product Management");
   });
 });

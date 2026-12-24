@@ -4,8 +4,8 @@
  */
 import type { TurnContext } from "@/server/chat/turn-context";
 import { chatCompletion, LlmError, type ChatResult, type ClientDeps, type LlmErrorCode } from "./openrouter";
-import { buildReplyMessages, REPLY_PROMPT_VERSION } from "./prompts/reply.v1";
-import { buildUnderstandMessages, UNDERSTAND_PROMPT_VERSION } from "./prompts/understand.v1";
+import { buildReplyMessages, REPLY_PROMPT_VERSION } from "./prompts/reply.v2";
+import { buildUnderstandMessages, UNDERSTAND_PROMPT_VERSION } from "./prompts/understand.v2";
 import { parseUnderstanding, understandingJsonSchema, type Understanding } from "./understanding";
 
 export type LlmSettings = { apiKey: string; model: string };

@@ -203,3 +203,20 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 - **Decision:** both calls send `reasoning: { effort: "none" }` (filling a form and phrasing a reply need no thinking). Output budgets raised as a backstop for a provider that thinks anyway: understand 600 → 1500, reply 300 → 800 (worst case about $0.0005 per call at the default model's price). The empty-output error now records how many tokens went to reasoning. Empty answers are still not retried.
 - **Evidence:** eval (3 runs, 17 cases) still 100% (141/141), median 1.05 s (was 1.2 s), $0.0025 (was $0.0042). Live: understand used about 70 output tokens (was avg 174, max 312) and replies about 50 (was avg 141, max 299, right at the old 300 cap).
 - **Constraint:** a different `OPENROUTER_MODEL` must accept the `reasoning` parameter and allow `"none"` (noted in `.env.example`); otherwise the understand call finds no provider and every turn falls back.
+
+## 2026-12-24: Questions about programs get an honest answer, not a sign-up form
+
+- **Decision:** New intent `program_question` (prompt `understand.v2`) and action `answer_program_question`. The bot has no program facts (fees, schedule, curriculum), so it says so, points to the admissions team, and offers to sign the person up, asking for the first missing details. It remembers the program, so a later "yes" or details continue the sign-up; it never creates a lead without a yes or details. Learners asking about their own program are pointed to their learning platform.
+- **Alternatives:** Add a program FAQ the bot could quote. Not done: there are no real program facts to put in it, and invented fees or dates would be worse than "I don't know".
+- **Eval note:** three old cases ("I want to know about your PM course", the Hinglish "…ke baare mein jaanna hai", "Do you have a UX course?") now accept `lead_interest` or `program_question`, because both lead to a correct action for those messages.
+
+## 2026-12-24: Prompt v2 and smaller hardening
+
+- **Decision:** `understand.v2` asks for issue summaries starting "The learner …" with no gendered words (scored by a new eval check) and reads "yes" after a sign-up offer as interest. `reply.v2` never calls a sign-up an enrollment and replies in the person's own script (Hindi in Devanagari). A greeting in an ongoing chat ("thanks", "ok bye") gets a one-line reply instead of the full welcome. The ask-for-details instruction names the program once, up front. The "already asked a clarifying question?" check skips fallback turns, so an LLM outage doesn't use up the one question.
+- **Evidence:** understand eval 100% (204/204, 3 runs, 25 cases incl. 8 new); conversation eval 15/15.
+
+## 2026-12-24: End-to-end conversation eval
+
+- **Decision:** `npm run eval:chat` runs 15 scripted chats through the real chat service and OpenRouter against the test database, each inside a rolled-back transaction. It scores each turn's action, the final database state, and two reply rules (no "enrolled" for sign-ups, real ticket ID quoted). Separate Vitest project with the DB global setup; never in CI (paid calls).
+- **Why:** the single-message eval can't catch flow bugs (remembered program, ticket updates, fallback handling) or reply-level mistakes. Expectations are fixed per case; a miss is investigated, not loosened.
+- **Checked the checker:** a deliberately wrong expectation was reported as a failed turn and a state miss.
