@@ -220,3 +220,25 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 - **Decision:** `npm run eval:chat` runs 15 scripted chats through the real chat service and OpenRouter against the test database, each inside a rolled-back transaction. It scores each turn's action, the final database state, and two reply rules (no "enrolled" for sign-ups, real ticket ID quoted). Separate Vitest project with the DB global setup; never in CI (paid calls).
 - **Why:** the single-message eval can't catch flow bugs (remembered program, ticket updates, fallback handling) or reply-level mistakes. Expectations are fixed per case; a miss is investigated, not loosened.
 - **Checked the checker:** a deliberately wrong expectation was reported as a failed turn and a state miss.
+
+## 2026-12-24: Hosting on Vercel (Hobby) + Neon (Free)
+
+- **Decision:** Vercel for the Next.js app, Neon Postgres added through Vercel's Marketplace. Guide: `docs/deploy.md`.
+- **Alternatives:** a single VPS or container host (Fly.io, Railway) running `next start` + Postgres; Supabase for the database.
+- **Reason:** Vercel runs Next.js 16 (Cache Components, Partial Prerendering) with no extra config, deploys on every push, and its Hobby functions allow up to 300 s, well above our 40 s turn budget. Vercel Postgres no longer exists; Neon is its Marketplace successor and injects pooled and direct URLs. Both free plans cover a demo. Facts checked against both docs on 2026-12-24.
+
+## 2026-12-24: Database connections on serverless
+
+- **Decision:** On Vercel (`VERCEL` is set), the pool uses Neon's pooled URL with `max: 5`, `idleTimeoutMillis: 5000`, and `attachDatabasePool(pool)` from `@vercel/functions` (new dependency, pinned 4.0.8, Vercel's own package) so idle connections close before an instance is suspended. Locally nothing changes (10 connections, 30 s).
+- **Why 5, not Neon's suggested 1–2:** a chat turn holds its transaction for a few seconds while the LLM answers; with 2 connections, a third simultaneous turn on one instance would wait past the 5 s acquire timeout. PgBouncer (transaction mode) makes client connections cheap, and our transactions use nothing it doesn't support (no session `SET`, `LISTEN` or SQL `PREPARE`).
+
+## 2026-12-24: Migrations run in the production build only
+
+- **Decision:** Vercel's build command is `npm run vercel:build`: if `VERCEL_ENV=production`, run `drizzle-kit migrate` first, then `next build`. `drizzle.config.ts` and the seed prefer `DATABASE_URL_UNPOOLED` (direct connection, as Neon requires for migrations).
+- **Alternatives:** migrate by hand before each deploy (easy to forget); migrate on app start (races between instances).
+- **Reason:** schema and code ship together; a failed migration fails the deploy, so the old version keeps serving. Preview deploys never migrate the shared database. Checked locally: production mode migrates then builds, preview skips, a broken direct URL stops the build before `next build`.
+
+## 2026-12-24: The demo has no server-side OpenRouter key
+
+- **Decision:** `OPENROUTER_API_KEY` stays unset on Vercel; visitors must enter their own key (BYOK), as the brief asks.
+- **Reason:** a public link with a server key would let anyone spend the owner's credits. The amber banner and key dialog guide visitors.

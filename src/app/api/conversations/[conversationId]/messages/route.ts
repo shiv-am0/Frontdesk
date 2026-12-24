@@ -7,6 +7,13 @@ import { handleRoute, parseJsonBody } from "@/server/http";
 import { llmSettingsFor } from "@/server/llm/settings";
 
 /**
+ * Longest this route may run on Vercel, in seconds. A turn's own budget is
+ * 40 s (src/server/chat/bot.ts); this stops a stuck request well before the
+ * platform's 300 s limit.
+ */
+export const maxDuration = 60;
+
+/**
  * POST /api/conversations/:conversationId/messages { clientMessageId, text }
  * Optional header x-openrouter-key: the browser's own OpenRouter key (BYOK).
  * -> { userMessage, botMessage, duplicate }

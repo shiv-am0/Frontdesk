@@ -12,6 +12,7 @@ Next.js 16 (App Router, `src/`, Cache Components on) + TypeScript, PostgreSQL 18
 - `npm run dev`: app on http://localhost:3000 (health: `/api/health`)
 - `npm run db:generate` then `npm run db:migrate`: create and apply a migration after editing `src/db/schema.ts`
 - `npm run db:seed`: idempotent seed (programs + test contacts), runs on Node's native TS support
+- `npm run vercel:build`: Vercel's build command; migrates only when `VERCEL_ENV=production`. Migrations and seed prefer `DATABASE_URL_UNPOOLED` (direct) over `DATABASE_URL` (pooled). Deploy guide: `docs/deploy.md`
 - `npm run lint`, `npm run typecheck`, `npm run test`, `npm run test:db`: run all four before calling a slice done
 - DB tests (`*.db.test.ts`) use `withRollback` from `src/test/db.ts` and the `frontdesk_test` database; assert constraint names, not just error codes
 

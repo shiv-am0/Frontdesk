@@ -87,8 +87,10 @@ const CONTACTS: SeedContact[] = [
 async function main(): Promise<void> {
   if (existsSync(".env")) process.loadEnvFile(".env");
   const { DATABASE_URL } = parseEnv(process.env);
+  // Like migrations, seeding prefers a direct connection when one is given.
+  const url = process.env.DATABASE_URL_UNPOOLED || DATABASE_URL;
 
-  const pool = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 5_000 });
+  const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5_000 });
   const db = drizzle(pool, { schema });
 
   try {
