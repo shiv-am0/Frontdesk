@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import type { DbExecutor } from "@/db";
-import { botDecisions, contacts, leads, llmCalls, messages, programs, tickets } from "@/db/schema";
+import { botDecisions, contacts, conversations, leads, llmCalls, messages, programs, tickets } from "@/db/schema";
 import { NotFoundError, ValidationError } from "@/server/errors";
 import type { Understanding } from "@/server/llm/understanding";
 import { randomPhone, withRollback } from "@/test/db";
@@ -30,25 +30,57 @@ function send(
   return sendMessage(db, conversationId, input, runner);
 }
 
+/** Opens (or reopens) the chat for a phone and returns it. */
+async function openChat(db: DbExecutor, phone: string) {
+  return (await startConversation(db, phone)).conversation;
+}
+
 describe("startConversation", () => {
   it("creates a contact with the normalized phone and an empty conversation", () =>
     withRollback(async (db) => {
       const local = randomPhone().slice(3); // "+9199xxxxxxxx" -> "99xxxxxxxx" (10-digit local form)
-      const result = await startConversation(db, local);
+      const { conversation, created } = await startConversation(db, local);
 
-      expect(result.contact).toEqual({ phone: `+91${local}`, fullName: null, enrollment: null });
-      expect(result.messages).toEqual([]);
+      expect(created).toBe(true);
+      expect(conversation.contact).toEqual({
+        phone: `+91${local}`,
+        fullName: null,
+        enrollment: null,
+        leadPrograms: [],
+      });
+      expect(conversation.messages).toEqual([]);
     }));
 
-  it("reuses the same contact when the number is typed differently, with a new conversation", () =>
+  it("reopens the person's existing chat, with its messages, when the number is typed differently", () =>
     withRollback(async (db) => {
       const phone = randomPhone();
-      const first = await startConversation(db, phone);
-      const second = await startConversation(db, `${phone.slice(0, 3)} ${phone.slice(3)}`);
+      const first = await openChat(db, phone);
+      await send(db, first.id, { clientMessageId: randomUUID(), text: "hello" });
 
-      expect(second.id).not.toBe(first.id);
+      const again = await startConversation(db, `${phone.slice(0, 3)} ${phone.slice(3)}`);
+
+      expect(again.created).toBe(false);
+      expect(again.conversation.id).toBe(first.id);
+      expect(again.conversation.messages.map((m) => m.content)).toEqual(["hello", 'You said: "hello"']);
       const rows = await db.select().from(contacts).where(eq(contacts.phone, phone));
       expect(rows).toHaveLength(1);
+    }));
+
+  it("reopens the most recently active chat when older data has several", () =>
+    withRollback(async (db) => {
+      const phone = randomPhone();
+      const first = await openChat(db, phone);
+      const [contact] = await db.select().from(contacts).where(eq(contacts.phone, phone));
+      // Created before chats were one-per-person; made more recent by a message.
+      const [older] = await db
+        .insert(conversations)
+        .values({ contactId: contact.id, updatedAt: new Date("2026-01-01T00:00:00Z") })
+        .returning();
+      await send(db, first.id, { clientMessageId: randomUUID(), text: "hi" });
+
+      const again = await startConversation(db, phone);
+      expect(again.conversation.id).toBe(first.id);
+      expect(again.conversation.id).not.toBe(older.id);
     }));
 
   it("reports enrollment for enrolled learners", () =>
@@ -65,12 +97,13 @@ describe("startConversation", () => {
         enrolledCohort: "Cohort 12",
       });
 
-      const result = await startConversation(db, phone);
+      const result = await openChat(db, phone);
 
       expect(result.contact).toEqual({
         phone,
         fullName: "Aarav Sharma",
         enrollment: { program: "Data Analytics", cohort: "Cohort 12" },
+        leadPrograms: [],
       });
     }));
 
@@ -86,7 +119,7 @@ describe("startConversation", () => {
 describe("sendMessage", () => {
   it("saves the user message, the bot reply and the decision log", () =>
     withRollback(async (db) => {
-      const chat = await startConversation(db, randomPhone());
+      const chat = await openChat(db, randomPhone());
       const result = await send(db, chat.id, {
         clientMessageId: randomUUID(),
         text: "Hi there",
@@ -109,7 +142,7 @@ describe("sendMessage", () => {
 
   it("keeps user and bot messages in order even though they share a timestamp", () =>
     withRollback(async (db) => {
-      const chat = await startConversation(db, randomPhone());
+      const chat = await openChat(db, randomPhone());
       const first = await send(db, chat.id, { clientMessageId: randomUUID(), text: "one" });
       await send(db, chat.id, { clientMessageId: randomUUID(), text: "two" });
 
@@ -127,7 +160,7 @@ describe("sendMessage", () => {
 
   it("returns the original reply for a repeated clientMessageId and saves nothing new", () =>
     withRollback(async (db) => {
-      const chat = await startConversation(db, randomPhone());
+      const chat = await openChat(db, randomPhone());
       const input = { clientMessageId: randomUUID(), text: "Hello" };
 
       const first = await send(db, chat.id, input);
@@ -152,8 +185,8 @@ describe("sendMessage", () => {
 describe("listConversations / getConversation", () => {
   it("lists the most recently active conversation first, with a last-message preview", () =>
     withRollback(async (db) => {
-      const older = await startConversation(db, randomPhone());
-      const newer = await startConversation(db, randomPhone());
+      const older = await openChat(db, randomPhone());
+      const newer = await openChat(db, randomPhone());
       // now() is frozen inside the test transaction, so set activity times explicitly.
       await send(db, newer.id, { clientMessageId: randomUUID(), text: "latest" });
       await db.execute(
@@ -191,7 +224,7 @@ describe("sendMessage: bot turn wiring", () => {
         enrolledProgramId: program.id,
         enrolledCohort: "Cohort 12",
       });
-      const chat = await startConversation(db, phone);
+      const chat = await openChat(db, phone);
       await send(db, chat.id, { clientMessageId: randomUUID(), text: "first" });
 
       let seen: TurnContext | undefined;
@@ -216,7 +249,7 @@ describe("sendMessage: bot turn wiring", () => {
 
   it("saves each LLM call linked to the decision", () =>
     withRollback(async (db) => {
-      const chat = await startConversation(db, randomPhone());
+      const chat = await openChat(db, randomPhone());
       const call = {
         purpose: "understand" as const,
         promptVersion: "understand.v1",
@@ -256,7 +289,7 @@ describe("sendMessage: bot turn wiring", () => {
   it("marks the contact as not interested when the turn says so", () =>
     withRollback(async (db) => {
       const phone = randomPhone();
-      const chat = await startConversation(db, phone);
+      const chat = await openChat(db, phone);
       const optOut: TurnRunner = async (ctx, apply) => ({
         ...(await echoRunner(ctx, apply)),
         applied: await apply({ ...NO_EFFECTS, markNotInterested: true }),
@@ -270,7 +303,7 @@ describe("sendMessage: bot turn wiring", () => {
 
   it("saves nothing if the turn crashes unexpectedly", () =>
     withRollback(async (db) => {
-      const chat = await startConversation(db, randomPhone());
+      const chat = await openChat(db, randomPhone());
       const broken: TurnRunner = async (): Promise<BotTurn> => {
         throw new Error("bug in the bot");
       };
@@ -346,12 +379,14 @@ describe("lead flow", () => {
     withRollback(async (db) => {
       const program = await newProgram(db);
       const phone = randomPhone();
-      const chat = await startConversation(db, phone);
+      const chat = await openChat(db, phone);
 
       await say(db, chat.id, { intent: "lead_interest", program_slug: program.slug, program_text: "DA" });
       await say(db, chat.id, { details: { full_name: "Priya Nair", email: "Priya@Example.com" } });
-      await say(db, chat.id, { details: { years_experience: 0, current_position: "Final-year student" } });
+      const last = await say(db, chat.id, { details: { years_experience: 0, current_position: "Final-year student" } });
 
+      // The reply carries the updated person, so the chat header can show the sign-up at once.
+      expect(last.contact).toMatchObject({ fullName: "Priya Nair", enrollment: null, leadPrograms: ["Data Analytics"] });
       const rows = await db.select().from(leads).where(eq(leads.conversationId, chat.id));
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({
@@ -375,11 +410,11 @@ describe("lead flow", () => {
       });
     }));
 
-  it("never creates a second lead for the same program, even from a new chat", () =>
+  it("never creates a second lead for the same program, even from another chat of the same person", () =>
     withRollback(async (db) => {
       const program = await newProgram(db);
       const phone = randomPhone();
-      const first = await startConversation(db, phone);
+      const first = await openChat(db, phone);
       await say(db, first.id, {
         intent: "lead_interest",
         program_slug: program.slug,
@@ -387,7 +422,9 @@ describe("lead flow", () => {
         details: { full_name: "Priya Nair", email: "priya@example.com", years_experience: 2, current_position: "Analyst" },
       });
 
-      const second = await startConversation(db, phone);
+      // Another chat of the same person (older data can hold several per person).
+      const [contactRow] = await db.select().from(contacts).where(eq(contacts.phone, phone));
+      const [second] = await db.insert(conversations).values({ contactId: contactRow.id }).returning();
       await say(db, second.id, { intent: "lead_interest", program_slug: program.slug, program_text: "DA" });
       await say(db, second.id, { details: {} }); // remembered program, still the same lead
 
@@ -401,7 +438,7 @@ describe("lead flow", () => {
     withRollback(async (db) => {
       const program = await newProgram(db);
       const phone = randomPhone();
-      const chat = await startConversation(db, phone);
+      const chat = await openChat(db, phone);
       await say(db, chat.id, {
         intent: "lead_interest",
         program_slug: program.slug,
@@ -423,7 +460,7 @@ describe("lead flow", () => {
     withRollback(async (db) => {
       const program = await newProgram(db);
       const phone = randomPhone();
-      const chat = await startConversation(db, phone);
+      const chat = await openChat(db, phone);
       await say(db, chat.id, { intent: "lead_interest", program_slug: program.slug, program_text: "DA" });
 
       await say(db, chat.id, { details: { full_name: "Priya Nair", email: "priya@gmail" } });
@@ -444,7 +481,7 @@ describe("lead flow", () => {
         yearsExperience: 0,
         interestedProgramId: program.id,
       });
-      const chat = await startConversation(db, phone);
+      const chat = await openChat(db, phone);
 
       // "I'm still interested": no program named, the remembered one is used.
       await say(db, chat.id, { intent: "lead_interest" });
@@ -458,7 +495,7 @@ describe("lead flow", () => {
   it("saves nothing when the LLM can't be reached", () =>
     withRollback(async (db) => {
       const phone = randomPhone();
-      const chat = await startConversation(db, phone);
+      const chat = await openChat(db, phone);
       const noKey = createTurnRunner({ apiKey: null, model: "test/model" });
 
       const result = await send(db, chat.id, { clientMessageId: randomUUID(), text: "Priya, priya@x.com" }, noKey);
@@ -480,7 +517,7 @@ async function learnerChat(db: DbExecutor) {
     .insert(contacts)
     .values({ phone, fullName: "Aarav Sharma", enrolledProgramId: program.id, enrolledCohort: "Cohort 12" })
     .returning();
-  const chat = await startConversation(db, phone);
+  const chat = await openChat(db, phone);
   return { contact, chat };
 }
 
@@ -558,9 +595,25 @@ describe("ticket flow", () => {
       expect((await decisionsOf(db, chat.id)).map((d) => d.action)).toEqual(["ask_issue_clarification", "create_ticket"]);
     }));
 
+  it("opens a new ticket for the same kind of problem once the old one is resolved", () =>
+    withRollback(async (db) => {
+      const { chat } = await learnerChat(db);
+      await say(db, chat.id, problem("Learner's login OTP never arrives", "login"));
+      await db.update(tickets).set({ status: "resolved" }).where(eq(tickets.conversationId, chat.id));
+
+      await say(db, chat.id, problem("Learner can't log in again", "login"));
+
+      const rows = await ticketsOf(db, chat.id);
+      expect(rows.map((t) => [t.category, t.status])).toEqual([
+        ["login", "resolved"],
+        ["login", "open"],
+      ]);
+      expect(rows[0].details).toBe(""); // the resolved ticket was not touched
+    }));
+
   it("does not raise a ticket for someone who isn't enrolled", () =>
     withRollback(async (db) => {
-      const chat = await startConversation(db, randomPhone());
+      const chat = await openChat(db, randomPhone());
       await say(db, chat.id, problem("Payment failed twice", "payment"));
 
       expect(await ticketsOf(db, chat.id)).toEqual([]);

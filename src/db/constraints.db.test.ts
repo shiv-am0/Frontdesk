@@ -95,7 +95,7 @@ describe("leads", () => {
 });
 
 describe("tickets", () => {
-  it("rejects a second ticket for the same issue category in one conversation", () =>
+  it("rejects a second open ticket for the same issue category in one conversation", () =>
     withRollback(async (db) => {
       const { contact, conversation } = await createConversationFixture(db);
       const ticket = {
@@ -110,7 +110,19 @@ describe("tickets", () => {
       expect(created.status).toBe("open");
 
       await expect(db.insert(tickets).values(ticket)).rejects.toMatchObject({
-        cause: { code: PG.uniqueViolation, constraint: "tickets_conversation_category_uq" },
+        cause: { code: PG.uniqueViolation, constraint: "tickets_open_conversation_category_uq" },
+      });
+    }));
+
+  it("allows a new ticket of the same category once the old one is resolved", () =>
+    withRollback(async (db) => {
+      const { contact, conversation } = await createConversationFixture(db);
+      const ticket = { contactId: contact.id, conversationId: conversation.id, category: "login" as const, summary: "x" };
+      await db.insert(tickets).values({ ...ticket, status: "resolved" });
+      await db.insert(tickets).values(ticket);
+
+      await expect(db.insert(tickets).values(ticket)).rejects.toMatchObject({
+        cause: { code: PG.uniqueViolation, constraint: "tickets_open_conversation_category_uq" },
       });
     }));
 

@@ -113,10 +113,16 @@ function ConversationRow({
               ? `${lastMessage.role === "bot" ? "Bot: " : ""}${lastMessage.content}`
               : "No messages yet"}
           </span>
-          {contact.enrollment && (
+          {contact.enrollment ? (
             <Badge variant="secondary" className="shrink-0">
               Learner
             </Badge>
+          ) : (
+            contact.leadPrograms.length > 0 && (
+              <Badge variant="outline" className="shrink-0">
+                Signed up
+              </Badge>
+            )
           )}
         </div>
       </div>

@@ -77,7 +77,7 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 - **Alternatives:** The `radix` base; hand-written Tailwind components.
 - **Reason:** User asked for shadcn. The default preset is the maintained path. Note: Base UI uses a `render` prop instead of Radix's `asChild`.
 
-## 2026-12-23: "New chat" always starts a new conversation
+## 2026-12-23: "New chat" always starts a new conversation (superseded 2026-12-24: one chat per person)
 
 - **Decision:** Starting a chat with a known phone reuses the contact but creates a new conversation. Old conversations stay in the sidebar.
 - **Alternatives:** One endless thread per phone, like WhatsApp.
@@ -182,3 +182,16 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 - **Decision:** `/admin/leads`, `/admin/tickets` and the decisions API are open, labelled "Demo admin, no sign-in". Times are shown in IST.
 - **Trade-off:** Anyone with the demo link can read what was typed into it. Acceptable for a review demo holding test data; reviewers must see these views without an account. A real deployment would put them behind sign-in.
 - **Note:** Pages are server components: the heading is prerendered and the table reads the database inside `<Suspense>` after `await connection()` (Cache Components rule).
+
+## 2026-12-24: One chat per person; tickets can be resolved
+
+- **Decision:** "New chat" with a known number reopens that person's most recently active chat (API: 200 instead of 201). Ticket uniqueness now applies only to open tickets (partial unique index `tickets_open_conversation_category_uq`, migration 0005), the bot only adds to open tickets, and the admin Tickets page has **Mark resolved** (a Server Action). After resolving, a new problem of the same kind opens a new ticket.
+- **Why changed:** Manual testing showed duplicate chats for the same person, which is confusing (WhatsApp-like UX expected). With one permanent chat, the old "one ticket per category per chat" rule would have glued a learner's problems months apart into one ticket, hence resolvable tickets.
+- **No DB constraint for one chat per contact:** existing data holds several chats per person, and merging them (moving messages, decisions, tickets) isn't worth it for a demo. `startConversation` locks the contact row (`FOR UPDATE`) so two simultaneous "New chat" clicks can't both create one. Revisit with a `UNIQUE (contact_id)` once old data is cleaned.
+- **Seed:** `npm run db:seed` now also deletes the seeded contacts' chats (and their messages, decisions, LLM calls), so testing starts clean. Other numbers are untouched.
+- **Trade-off:** "Mark resolved" is a write with no sign-in, like the rest of the demo admin. Server Actions only accept same-origin form posts, but anyone with the demo link can resolve tickets.
+
+## 2026-12-24: The chat header shows sign-ups, not "Enrolled"
+
+- **Decision:** The bot never marks anyone enrolled (enrolled = paid and placed in a cohort, set by staff). The header shows **Enrolled · Program · Cohort** for learners, **Signed up · Program** for each lead, or **Visitor**, and updates after every message (the send API now returns the updated contact).
+- **Reason:** A completed sign-up is a lead for the sales team, not an enrollment; treating it as one would let anyone become a "learner" who can raise tickets.

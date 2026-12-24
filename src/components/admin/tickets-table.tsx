@@ -10,6 +10,7 @@ import { ADMIN_LIST_LIMIT, type TicketRow } from "@/lib/admin/contracts";
 import { ticketRef } from "@/lib/ticket-ref";
 import { listTickets } from "@/server/admin/queries";
 import { formatAdminTime } from "./format";
+import { ResolveTicketButton } from "./resolve-ticket-button";
 
 const CATEGORY_LABELS: Record<TicketRow["category"], string> = {
   login: "Login",
@@ -44,7 +45,7 @@ export async function TicketsTable() {
           <TableHead>Learner</TableHead>
           <TableHead>Problem</TableHead>
           <TableHead>Updated</TableHead>
-          <TableHead className="sr-only">Chat</TableHead>
+          <TableHead className="sr-only">Actions</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -76,7 +77,8 @@ export async function TicketsTable() {
               <p>{formatAdminTime(ticket.updatedAt)}</p>
               {ticket.updatedAt !== ticket.createdAt && <p className="text-xs">opened {formatAdminTime(ticket.createdAt)}</p>}
             </TableCell>
-            <TableCell>
+            <TableCell className="space-y-1">
+              {ticket.status === "open" && <ResolveTicketButton ticketNumber={ticket.ticketNumber} />}
               <Button variant="link" size="sm" nativeButton={false} render={<Link href={`/chat/${ticket.conversationId}`} />}>
                 Open chat
               </Button>

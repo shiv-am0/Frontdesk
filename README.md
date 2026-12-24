@@ -24,7 +24,7 @@ Open http://localhost:3000. Health check: http://localhost:3000/api/health
 
 ## Using the app
 
-1. Click **New chat** and enter a phone number (any format: `98000 00001`, `+91-98000-00001`, `09800000001`). The bot identifies people by phone number, like WhatsApp.
+1. Click **New chat** and enter a phone number (any format: `98000 00001`, `+91-98000-00001`, `09800000001`). The bot identifies people by phone number, like WhatsApp: one chat per person, so a number that already has a chat reopens it. The chat header shows who they are: **Enrolled** (set by staff), **Signed up** for a program (a lead the bot created), or **Visitor**, and it updates as the bot learns their name or signs them up.
 2. Type a message and press Enter.
 3. Click a chat in the left list to switch between people.
 
@@ -54,7 +54,7 @@ Every turn is logged: `bot_decisions` (intent, extracted details, action, error,
 ## Seeing what the bot did
 
 - **Why did the bot say that?** In any chat, click the **bug icon** (top right). Under each bot reply a line appears, e.g. `issue_report → create_ticket · TKT-1001 created · 2.6 s · $0.00022`. Click it to see what the LLM understood (validated JSON), what was saved, and each LLM call (prompt version, model, attempts, latency, tokens, cost, errors, raw output). The bar above the chat shows the chat's total LLM cost.
-- **Leads and tickets:** click the **list icon** in the sidebar, or open http://localhost:3000/admin/leads and http://localhost:3000/admin/tickets. Each row links back to its chat.
+- **Leads and tickets:** click the **list icon** in the sidebar, or open http://localhost:3000/admin/leads and http://localhost:3000/admin/tickets. Each row links back to its chat. On the Tickets page, **Mark resolved** closes a ticket: after that the bot stops adding to it, and a new problem of the same kind opens a new ticket.
 
 The admin pages have no sign-in on purpose, so reviewers can open them; the hosted demo only holds test data that reviewers type in. A real deployment would put `/admin` and the decisions API behind sign-in.
 
@@ -63,7 +63,7 @@ The admin pages have no sign-in on purpose, so reviewers can open them; the host
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/api/conversations?limit=50` | | Recent chats, newest first |
-| POST | `/api/conversations` | `{ "phone": "9800000001" }` | New chat (201) |
+| POST | `/api/conversations` | `{ "phone": "9800000001" }` | The person's chat: 201 if new, 200 if it already existed |
 | GET | `/api/conversations/:id` | | Contact + all messages |
 | POST | `/api/conversations/:id/messages` | `{ "clientMessageId": "<uuid>", "text": "Hi" }` + optional header `x-openrouter-key` | `{ userMessage, botMessage, duplicate }`: 201 new, 200 if that `clientMessageId` was already handled |
 | GET | `/api/llm/status` | | `{ model, serverKeyConfigured }` (never the key) |
@@ -74,7 +74,7 @@ Errors always look like `{ "error": { "code": "invalid_request", "message": "...
 
 ## Seed data
 
-`npm run db:seed` is safe to re-run; it resets the seeded contacts to this state (and removes their leads and tickets). Use these phone numbers to start chats:
+`npm run db:seed` is safe to re-run; it resets the seeded contacts to this state and deletes their chats, leads and tickets (other phone numbers are left alone). Use these phone numbers to start chats:
 
 | Phone | Who | State |
 |---|---|---|

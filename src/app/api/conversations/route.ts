@@ -20,11 +20,14 @@ export async function GET(request: Request) {
   });
 }
 
-/** POST /api/conversations { phone } -> opens a new chat for that phone number */
+/**
+ * POST /api/conversations { phone } -> the chat for that phone number:
+ * 201 with a new empty chat, or 200 with the person's existing chat.
+ */
 export async function POST(request: Request) {
   return handleRoute("POST /api/conversations", async () => {
     const { phone } = await parseJsonBody(request, startConversationRequest);
-    const conversation = await startConversation(getDb(), phone);
-    return Response.json({ conversation }, { status: 201 });
+    const { conversation, created } = await startConversation(getDb(), phone);
+    return Response.json({ conversation }, { status: created ? 201 : 200 });
   });
 }
