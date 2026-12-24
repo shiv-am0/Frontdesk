@@ -2,7 +2,7 @@
 
 A chat bot for an online learning company. It turns website visitors into **complete sales leads** and turns enrolled learners' problems into **support tickets**, over a WhatsApp-style chat. Every decision it makes can be inspected.
 
-**Live demo:** _add the URL here after deploying (see [docs/deploy.md](docs/deploy.md))_. The demo has no server-side key: click the **key icon** and paste your own [OpenRouter key](https://openrouter.ai/keys) (BYOK). The key stays in your browser.
+**Live demo:** **<https://frontdesk-ten-omega.vercel.app/>** (Vercel + Neon; how it was deployed: [docs/deploy.md](docs/deploy.md)). The demo has no server-side key: click the **key icon** and paste your own [OpenRouter key](https://openrouter.ai/keys) (BYOK). The key stays in your browser.
 
 Stack: Next.js 16 (App Router, Cache Components) + TypeScript, PostgreSQL 18 with Drizzle ORM, zod, Vitest, shadcn/ui. LLM through OpenRouter (default `deepseek/deepseek-v4.1-flash-1214`, chosen by eval).
 
