@@ -5,10 +5,18 @@
  */
 import type { ClientDeps } from "@/server/llm/openrouter";
 
-export function fakeOpenRouter(responses: Response[]): ClientDeps {
+export type FakeOpenRouter = ClientDeps & {
+  /** Request bodies sent so far, in order, so tests can check what the LLM was told. */
+  requests: { messages: { role: string; content: string }[] }[];
+};
+
+export function fakeOpenRouter(responses: Response[]): FakeOpenRouter {
   let clock = 0;
+  const requests: FakeOpenRouter["requests"] = [];
   return {
-    fetch: async () => {
+    requests,
+    fetch: async (_url, init) => {
+      if (typeof init?.body === "string") requests.push(JSON.parse(init.body));
       const next = responses.shift();
       if (!next) throw new Error("unexpected extra LLM call");
       return next;

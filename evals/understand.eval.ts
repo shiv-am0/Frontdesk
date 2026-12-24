@@ -40,6 +40,8 @@ function contextFor(testCase: EvalCase): TurnContext {
     history: testCase.history ?? [],
     latest: testCase.latest,
     programs: PROGRAMS,
+    tickets: [],
+    lastAction: null,
   };
 }
 

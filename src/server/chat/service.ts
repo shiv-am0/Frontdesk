@@ -7,7 +7,16 @@ import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { DbExecutor } from "@/db";
-import { botDecisions, contacts, conversations, leads, llmCalls, messages, programs } from "@/db/schema";
+import {
+  botDecisions,
+  contacts,
+  conversations,
+  leads,
+  llmCalls,
+  messages,
+  programs,
+  tickets,
+} from "@/db/schema";
 import type {
   ChatMessage,
   ContactSummary,
@@ -17,8 +26,8 @@ import type {
 } from "@/lib/chat/contracts";
 import { normalizePhone } from "@/lib/phone";
 import { NotFoundError, ValidationError } from "@/server/errors";
-import type { TurnRunner } from "./bot";
-import type { TurnEffects } from "./decide";
+import type { ApplyEffects, TurnRunner } from "./bot";
+import { NOTHING_APPLIED, type AppliedEffects, type TicketEffect, type TurnEffects } from "./decide";
 import type { LeadField } from "./lead-details";
 import type { TurnContext } from "./turn-context";
 
@@ -207,14 +216,21 @@ export async function sendMessage(
       .for("update");
 
     const context = await loadTurnContext(tx, conversation.contactId, conversationId, userRow);
-    const turn = await runTurn(context);
+
+    // The bot calls this between deciding and replying, so its reply can
+    // mention what was saved (a ticket ID). Same transaction as everything else.
+    let applied: AppliedEffects | null = null;
+    const apply: ApplyEffects = async (effects) => {
+      if (applied) throw new Error("applyEffects called twice in one turn");
+      applied = await applyEffects(tx, conversation.contactId, conversationId, effects);
+      return applied;
+    };
+    const turn = await runTurn(context, apply);
 
     const [botRow] = await tx
       .insert(messages)
       .values({ conversationId, role: "bot", content: turn.reply })
       .returning();
-
-    const applied = await applyEffects(tx, conversation.contactId, conversationId, turn.effects);
 
     const [decision] = await tx
       .insert(botDecisions)
@@ -223,7 +239,8 @@ export async function sendMessage(
         messageId: userRow.id,
         replyMessageId: botRow.id,
         ...turn.decision,
-        effects: applied,
+        // What the service really applied, not what the runner claims.
+        effects: applied ?? NOTHING_APPLIED,
       })
       .returning({ id: botDecisions.id });
 
@@ -241,17 +258,6 @@ export async function sendMessage(
     return { userMessage: toChatMessage(userRow), botMessage: toChatMessage(botRow), duplicate: false };
   });
 }
-
-/** What a turn actually changed. Stored on bot_decisions.effects: names and ids, never values. */
-export type AppliedEffects = {
-  savedFields: LeadField[];
-  /** Existing leads that got the corrected details. */
-  leadsUpdated: number;
-  interestedProgramId: number | null;
-  /** The lead created by this turn, if any. */
-  leadId: string | null;
-  markedNotInterested: boolean;
-};
 
 /** Applies the decided database changes. Runs inside the turn's transaction. */
 async function applyEffects(
@@ -285,6 +291,8 @@ async function applyEffects(
       ? null
       : await createLead(tx, contactId, conversationId, effects.createLeadProgramId);
 
+  const ticket = effects.ticket && (await applyTicket(tx, contactId, conversationId, effects.ticket));
+
   let markedNotInterested = false;
   if (effects.markNotInterested) {
     const marked = await tx
@@ -301,7 +309,49 @@ async function applyEffects(
     interestedProgramId: effects.interestedProgramId,
     leadId,
     markedNotInterested,
+    ticket,
   };
+}
+
+/**
+ * Creates a ticket, or adds a note to one of this conversation's tickets.
+ * The conversation row is locked for the whole turn, so "decide create, then
+ * insert" can't race; the unique (conversation, category) constraint backs it up.
+ */
+async function applyTicket(
+  tx: DbExecutor,
+  contactId: string,
+  conversationId: string,
+  effect: TicketEffect,
+): Promise<{ number: number; created: boolean }> {
+  if (effect.kind === "create") {
+    const [row] = await tx
+      .insert(tickets)
+      .values({
+        contactId,
+        conversationId,
+        category: effect.category,
+        summary: effect.summary,
+        details: effect.details,
+      })
+      .returning({ number: tickets.ticketNumber });
+    return { number: row.number, created: true };
+  }
+
+  const [row] = await tx
+    .update(tickets)
+    .set({
+      // Append the note on a new line; concat_ws skips the empty first value.
+      details: sql`concat_ws(${"\n"}::text, nullif(${tickets.details}, ''), ${effect.note}::text)`,
+      status: "open",
+    })
+    .where(and(eq(tickets.conversationId, conversationId), eq(tickets.ticketNumber, effect.ticketNumber)))
+    .returning({ number: tickets.ticketNumber });
+  if (!row) {
+    // decide() only updates tickets it was shown for this conversation, so this is a bug.
+    throw new Error(`Ticket ${effect.ticketNumber} not found in this conversation`);
+  }
+  return { number: row.number, created: false };
 }
 
 /**
@@ -382,6 +432,20 @@ async function loadTurnContext(
     .orderBy(desc(messages.seq))
     .limit(HISTORY_LIMIT);
 
+  const ticketRows = await db
+    .select({ number: tickets.ticketNumber, category: tickets.category })
+    .from(tickets)
+    .where(eq(tickets.conversationId, conversationId))
+    .orderBy(tickets.ticketNumber);
+
+  const [previous] = await db
+    .select({ action: botDecisions.action })
+    .from(botDecisions)
+    .innerJoin(messages, eq(messages.id, botDecisions.messageId))
+    .where(eq(botDecisions.conversationId, conversationId))
+    .orderBy(desc(messages.seq))
+    .limit(1);
+
   const programOptions = await db
     .select({ id: programs.id, slug: programs.slug, name: programs.name })
     .from(programs)
@@ -411,6 +475,8 @@ async function loadTurnContext(
     history: recent.reverse(),
     latest: latest.content,
     programs: programOptions,
+    tickets: ticketRows,
+    lastAction: previous?.action ?? null,
   };
 }
 

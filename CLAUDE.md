@@ -19,7 +19,7 @@ Next.js 16 (App Router, `src/`, Cache Components on) + TypeScript, PostgreSQL 18
 - `src/db/schema.ts`: tables + DB constraints (source of truth for data rules)
 - `src/db/seed.ts`: seed data; uses relative `.ts` imports, not `@/`, because it runs outside Next.js
 - `drizzle/`: generated SQL migrations (commit them; never edit an applied one)
-- `src/server/`: server-only logic. `chat/service.ts` = use cases (take a `DbExecutor` + `TurnRunner` so DB tests can roll back and fake the bot); `chat/bot.ts` = one turn: understand -> decide -> reply, never throws for LLM problems; `chat/decide.ts` = business rules (pure) + the DB `effects` a turn applies; `chat/lead-details.ts` = lead-detail validation (pure); `http.ts` = route helpers; `errors.ts` = AppError types
+- `src/server/`: server-only logic. `chat/service.ts` = use cases (take a `DbExecutor` + `TurnRunner` so DB tests can roll back and fake the bot); `chat/bot.ts` = one turn: understand -> decide -> apply effects (service callback, same transaction) -> reply, never throws for LLM problems; `chat/decide.ts` = business rules (pure) + the DB `effects` a turn applies; `chat/lead-details.ts` = lead-detail validation (pure); `http.ts` = route helpers; `errors.ts` = AppError types
 - `src/server/llm/`: `openrouter.ts` = fetch client (timeouts, retries, errors in 200 bodies); `understanding.ts` = zod schema of the LLM's answer (JSON Schema generated from it); `prompts/*.vN.ts` = versioned prompts; `steps.ts` = the two LLM calls + llm_calls records
 - `evals/`: `understand.cases.ts` + `npm run eval` (real API calls, never in CI); results in `evals/results/`
 - `src/app/api/`: thin route handlers: validate with zod, call the service, wrap in `handleRoute`

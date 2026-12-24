@@ -2,11 +2,11 @@
  * Business rules: given what the LLM understood, decide what the bot does.
  * Pure code, no LLM and no database, so every rule is unit-testable.
  *
- * The decision also lists the database changes ("effects") that the chat
- * service applies in the same transaction as the reply.
- * Ticket creation (Slice 5) replaces the "issue_noted" placeholder below.
+ * The decision also lists the database changes ("effects"). The bot has the
+ * service apply them (same transaction) BEFORE the reply is written, so the
+ * reply can state facts that are already true, like a new ticket's ID.
  */
-import type { Understanding } from "@/server/llm/understanding";
+import type { IssueCategory, Understanding } from "@/server/llm/understanding";
 import {
   FIELD_LABELS,
   mergeDetails,
@@ -17,7 +17,7 @@ import {
   type LeadDetails,
   type LeadField,
 } from "./lead-details";
-import type { ContactFacts, ProgramOption } from "./turn-context";
+import type { ContactFacts, ProgramOption, TicketFact } from "./turn-context";
 
 export type TurnEffects = {
   markNotInterested: boolean;
@@ -27,14 +27,66 @@ export type TurnEffects = {
   interestedProgramId: number | null;
   /** Create the lead for this program from the (updated) contact. */
   createLeadProgramId: number | null;
+  ticket: TicketEffect | null;
 };
+
+export type TicketEffect =
+  | { kind: "create"; category: IssueCategory; summary: string; details: string }
+  /** Adds a note to a ticket of this conversation. */
+  | { kind: "update"; ticketNumber: number; note: string };
 
 export const NO_EFFECTS: TurnEffects = {
   markNotInterested: false,
   saveDetails: {},
   interestedProgramId: null,
   createLeadProgramId: null,
+  ticket: null,
 };
+
+/** What a turn actually changed. Stored on bot_decisions.effects: names and ids, never values. */
+export type AppliedEffects = {
+  savedFields: LeadField[];
+  /** Existing leads that got the corrected details. */
+  leadsUpdated: number;
+  interestedProgramId: number | null;
+  /** The lead created by this turn, if any. */
+  leadId: string | null;
+  markedNotInterested: boolean;
+  ticket: { number: number; created: boolean } | null;
+};
+
+export const NOTHING_APPLIED: AppliedEffects = {
+  savedFields: [],
+  leadsUpdated: 0,
+  interestedProgramId: null,
+  leadId: null,
+  markedNotInterested: false,
+  ticket: null,
+};
+
+/**
+ * Placeholder for a ticket ID that doesn't exist yet when deciding. The bot
+ * replaces it with the real ID (after the ticket is saved) before the reply
+ * LLM sees the instruction, so the model never has to copy a placeholder.
+ */
+export const TICKET_TOKEN = "{ticket}";
+
+/** How a ticket is shown to people: TKT-1001. */
+export function ticketRef(ticketNumber: number): string {
+  return `TKT-${ticketNumber}`;
+}
+
+/** Facts about this conversation that the issue rules need. */
+export type ChatFacts = {
+  /** The person's latest message (kept on a ticket that couldn't be summarised). */
+  latest: string;
+  /** Tickets raised in this conversation, oldest first. */
+  tickets: TicketFact[];
+  /** The bot's previous action in this conversation, if any. */
+  lastAction: string | null;
+};
+
+const NEW_CHAT: ChatFacts = { latest: "", tickets: [], lastAction: null };
 
 export type Decision = {
   action:
@@ -47,8 +99,10 @@ export type Decision = {
     | "already_enrolled"
     | "lead_exists"
     | "create_lead"
+    | "issue_not_learner"
     | "ask_issue_clarification"
-    | "issue_noted";
+    | "create_ticket"
+    | "update_ticket";
   /** What the reply LLM must say. */
   instruction: string;
   /** Used as the reply when the reply LLM call fails, so the person always gets an answer. */
@@ -63,6 +117,7 @@ export function decide(
   understanding: Understanding,
   contact: ContactFacts,
   programs: ProgramOption[],
+  chat: ChatFacts = NEW_CHAT,
 ): Decision {
   const offered = listNames(programs);
 
@@ -77,13 +132,13 @@ export function decide(
       };
 
     case "issue_report":
-      return decideIssue(understanding, contact);
+      return decideIssue(understanding, contact, chat, offered);
 
     case "lead_interest":
     case "provide_details":
       // A detail-only message that adds to a problem is about the issue, not a lead.
       if (understanding.intent === "provide_details" && understanding.issue.summary) {
-        return decideIssue(understanding, contact);
+        return decideIssue(understanding, contact, chat, offered);
       }
       return decideLead(understanding, contact, programs);
 
@@ -194,8 +249,42 @@ function decideLead(
   };
 }
 
-function decideIssue(understanding: Understanding, contact: ContactFacts): Decision {
-  if (understanding.issue.is_vague || !understanding.issue.summary) {
+/**
+ * Support tickets, for enrolled learners only. One clarifying question at
+ * most: if the problem is still unclear after it, a ticket is raised anyway
+ * (category "other") so a person can follow up. Later messages about a
+ * problem update its ticket instead of creating a second one.
+ */
+function decideIssue(
+  understanding: Understanding,
+  contact: ContactFacts,
+  chat: ChatFacts,
+  offered: string,
+): Decision {
+  if (!contact.enrollment) {
+    return {
+      action: "issue_not_learner",
+      instruction: `Say sorry about the problem. Explain that support tickets are for enrolled learners and this phone number isn't linked to an enrollment; if they are enrolled, ask them to message us from the number they registered with. Offer to help them choose a program (${offered}) instead.`,
+      fallbackReply: `Sorry about that! Support tickets are for enrolled learners, and this number isn't linked to an enrollment. If you're enrolled, please message us from your registered number. Otherwise, I can help you choose a program (${offered}).`,
+      effects: NO_EFFECTS,
+    };
+  }
+
+  const summary = understanding.issue.summary?.trim() || null;
+  const latestTicket = chat.tickets.at(-1);
+
+  if (understanding.issue.is_vague || !summary) {
+    if (latestTicket) {
+      // "Still not working": a follow-up to the problem already reported here.
+      return updateTicket(latestTicket.number, `Learner followed up: "${quote(chat.latest)}"`);
+    }
+    if (chat.lastAction === "ask_issue_clarification") {
+      return createTicket(
+        "other",
+        "Learner reported a problem but couldn't describe it",
+        `Learner wrote: "${quote(chat.latest)}"`,
+      );
+    }
     return {
       action: "ask_issue_clarification",
       instruction:
@@ -204,14 +293,49 @@ function decideIssue(understanding: Understanding, contact: ContactFacts): Decis
       effects: NO_EFFECTS,
     };
   }
-  const who = contact.enrollment ? "" : " (they are not an enrolled learner)";
+
+  const category = understanding.issue.category ?? "other";
+  const sameCategory = chat.tickets.find((t) => t.category === category);
+  // Extra detail about a problem often gets a different category than the
+  // first message ("I also tried resetting my password"), so a follow-up goes
+  // to the latest ticket rather than opening a near-duplicate.
+  const target =
+    sameCategory ?? (understanding.intent === "provide_details" ? latestTicket : undefined);
+  if (target) return updateTicket(target.number, summary);
+  return createTicket(category, summary, "");
+}
+
+function createTicket(category: IssueCategory, summary: string, details: string): Decision {
+  const label = CATEGORY_LABELS[category];
   return {
-    action: "issue_noted",
-    instruction: `Say sorry about the problem (${understanding.issue.summary})${who}. Say that raising support tickets through this chat isn't available yet, and ask them to check back soon.`,
-    fallbackReply:
-      "Sorry about that! Raising support tickets through this chat isn't available yet. Please check back soon.",
-    effects: NO_EFFECTS,
+    action: "create_ticket",
+    instruction: `Say sorry about the problem (${summary}). Tell them we've raised support ticket ${TICKET_TOKEN} (category: ${label}) and our support team will get back to them soon. Write the ticket ID exactly as given.`,
+    fallbackReply: `Sorry about that! I've raised support ticket ${TICKET_TOKEN} (${label}). Our support team will get back to you soon.`,
+    effects: { ...NO_EFFECTS, ticket: { kind: "create", category, summary, details } },
   };
+}
+
+function updateTicket(ticketNumber: number, note: string): Decision {
+  const ref = ticketRef(ticketNumber);
+  return {
+    action: "update_ticket",
+    instruction: `Tell them we've added this to their existing support ticket ${ref}, so the support team will see it. Write the ticket ID exactly as given. Don't open a new ticket or ask for anything.`,
+    fallbackReply: `Thanks, I've added that to your ticket ${ref}. Our support team will see it.`,
+    effects: { ...NO_EFFECTS, ticket: { kind: "update", ticketNumber, note } },
+  };
+}
+
+const CATEGORY_LABELS: Record<IssueCategory, string> = {
+  login: "Login",
+  payment: "Payment",
+  recording: "Recording",
+  other: "Other",
+};
+
+/** The person's own words on a ticket, kept short. */
+function quote(text: string): string {
+  const flat = text.trim().replace(/\s+/g, " ");
+  return flat.length > 300 ? `${flat.slice(0, 299)}…` : flat;
 }
 
 // ---------- helpers ----------

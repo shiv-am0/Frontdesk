@@ -128,12 +128,13 @@ async function main(): Promise<void> {
           .onConflictDoUpdate({ target: schema.contacts.phone, set: values });
       }
 
-      // Seeded contacts start without leads, so remove leads made while testing them.
+      // Seeded contacts start without leads or tickets, so remove those made while testing them.
       const seeded = tx
         .select({ id: schema.contacts.id })
         .from(schema.contacts)
         .where(inArray(schema.contacts.phone, CONTACTS.map((c) => c.phone)));
       await tx.delete(schema.leads).where(inArray(schema.leads.contactId, seeded));
+      await tx.delete(schema.tickets).where(inArray(schema.tickets.contactId, seeded));
     });
 
     console.log(`Seeded ${PROGRAMS.length} programs and ${CONTACTS.length} contacts.`);

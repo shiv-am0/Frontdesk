@@ -36,15 +36,20 @@ Say you want a program ("I want to join data analytics"). The bot asks for what 
 
 Try it with seed data: `+919800000006` (Rohan) only lacks a current role, so the bot asks one question and the lead is created. `+919800000001` (Aarav, enrolled in Data Analytics) is told he's already enrolled there, but can sign up for another program.
 
-Support tickets arrive in a later slice; until then the bot says those aren't available yet.
+### Reporting a problem (support tickets)
+
+Enrolled learners can report a problem ("I can't log in, the OTP never comes"). The bot raises a ticket with a category (Login, Payment, Recording or Other) and replies with its ID, e.g. `TKT-1001`. Later messages about the same problem in that chat ("I already tried resetting my password") are added to the same ticket instead of opening a new one; a different problem opens a second ticket. If the problem is vague ("it's not working"), the bot asks one question; if it's still unclear after that, it raises an Other ticket with the learner's own words so support can follow up. People who aren't enrolled get no ticket: the bot asks them to message from their registered number, or offers to help them choose a program.
+
+Try it with seed data: `+919800000001` (Aarav), `+919800000002` (Meera) and `+919800000003` (Kabir) are enrolled learners.
 
 ## How the bot handles a message
 
 1. **Understand** (LLM call 1): the model fills a strict JSON form: intent (`lead_interest`, `issue_report`, `provide_details`, `opt_out`, `greeting`, `other`) plus any details or problem description.
-2. **Decide** (code, `src/server/chat/decide.ts`): business rules pick the action. The LLM never saves anything.
-3. **Reply** (LLM call 2): the model turns the action into a natural message. If that call fails, a fixed reply is used.
+2. **Decide** (code, `src/server/chat/decide.ts`): business rules pick the action and the database changes. The LLM never saves anything.
+3. **Save** (code): the changes are written, in the same transaction as the messages.
+4. **Reply** (LLM call 2): the model turns the action into a natural message, told real results such as the new ticket ID. If that call fails, a fixed reply is used.
 
-Every turn is logged: `bot_decisions` (intent, extracted details, action, error, and `effects`: what it changed in the database) and `llm_calls` (model, latency, tokens, cost, raw output). If the LLM is unreachable, the key is missing or wrong, or the output is invalid, the person still gets a sensible reply and the reason is logged.
+Every turn is logged: `bot_decisions` (intent, extracted details, action, error, and `effects`: what it changed in the database, e.g. a created lead or ticket) and `llm_calls` (model, latency, tokens, cost, raw output). If the LLM is unreachable, the key is missing or wrong, or the output is invalid, the person still gets a sensible reply and the reason is logged.
 
 ## API
 
@@ -61,7 +66,7 @@ Errors always look like `{ "error": { "code": "invalid_request", "message": "...
 
 ## Seed data
 
-`npm run db:seed` is safe to re-run; it resets the seeded contacts to this state (and removes their leads). Use these phone numbers to start chats:
+`npm run db:seed` is safe to re-run; it resets the seeded contacts to this state (and removes their leads and tickets). Use these phone numbers to start chats:
 
 | Phone | Who | State |
 |---|---|---|
