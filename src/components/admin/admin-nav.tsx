@@ -9,9 +9,10 @@ const TABS = [
   { href: "/admin/leads", label: "Leads" },
   { href: "/admin/tickets", label: "Tickets" },
   { href: "/admin/nudges", label: "Nudges" },
+  { href: "/admin/usage", label: "Usage" },
 ] as const;
 
-/** Leads | Tickets | Nudges tabs. The admin routes are static, so usePathname needs no Suspense here. */
+/** Leads | Tickets | Nudges | Usage tabs. The admin routes are static, so usePathname needs no Suspense here. */
 export function AdminNav() {
   const pathname = usePathname();
   return (

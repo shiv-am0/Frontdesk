@@ -46,7 +46,21 @@ export type ChatMessage = {
   createdAt: string; // ISO 8601
   /** A bot message an admin sent as an outbound nudge, not a reply. */
   nudge: boolean;
+  /** What this bot reply created or updated, shown as a card under it. Null for most messages. */
+  card: MessageCard | null;
 };
+
+/** A lead or ticket a bot reply created (or a ticket it added to). Ticket status is read live. */
+export type MessageCard =
+  | { kind: "lead"; program: string }
+  | {
+      kind: "ticket";
+      ticketNumber: number;
+      category: "login" | "payment" | "recording" | "other";
+      status: "open" | "resolved";
+      /** false = the reply added a note to an existing ticket. */
+      created: boolean;
+    };
 
 export type ConversationSummary = {
   id: string;

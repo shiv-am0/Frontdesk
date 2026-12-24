@@ -129,6 +129,7 @@ export function ChatPanel({ conversationId, onActivity }: Props) {
       content: text,
       createdAt: new Date().toISOString(),
       nudge: false,
+      card: null,
       status: "sending",
     };
     setDraft("");

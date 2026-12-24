@@ -39,7 +39,7 @@ Any other number is a brand-new visitor. Numbers can be typed as `98000 00001`, 
 | **Issue handling**: ticket with category and ID, clarify if vague, update instead of duplicating | Enrolled learners only (others are told to use their registered number). Category Login / Payment / Recording / Other. Vague → **one** clarifying question; still vague → an Other ticket with their own words. A bare *"create a ticket for me"* that never says what's wrong gets no ticket: the bot keeps asking what isn't working. Follow-ups go to the **same open ticket**; a new problem opens a new one. Support can **Mark resolved** on the admin page |
 | **Persist everything, log every decision** | Every message, every decision (intent, extracted data, action, what changed) and every LLM call (model, prompt version, latency, tokens, cost, errors, raw output) is stored |
 | **Fail safely, nothing half-saved** | One message = one database transaction. LLM down, bad key, timeout or invalid output → a friendly reply, the reason logged, nothing saved |
-| **UI**: chat, new person, lead and ticket lists, decision view | WhatsApp-style chat (one chat per person), New chat by phone, a live header (Enrolled / Signed up / Visitor), `/admin/leads`, `/admin/tickets`, `/admin/nudges`, a per-reply decision view (bug icon) |
+| **UI**: chat, new person, lead and ticket lists, decision view | WhatsApp-style chat (one chat per person), New chat by phone, a live header (Enrolled / Signed up / Visitor), `/admin/leads`, `/admin/tickets`, `/admin/nudges`, `/admin/usage` (where the LLM money goes), a per-reply decision view (bug icon), and a **card** under every reply that signs someone up or raises a ticket (the ticket card shows its live status) |
 | **Bonus: outbound nudges**: nudge a past contact, continue into the lead flow, "no" = never again | `/admin/nudges` lists past contacts (not learners) with what we know and whether they can be nudged. **Send nudge** posts a fixed message into their chat (one chat per person). Their reply goes through the normal bot: "yes" continues the sign-up asking only for missing details; "no" or "stop" marks them not interested forever; "maybe later" doesn't. **At most one unanswered nudge per person**, enforced by a database rule |
 | **Hosted demo with BYOK** | The key is entered in the UI, kept in the browser, and sent per request. It is never stored or logged on the server. See [docs/deploy.md](docs/deploy.md) |
 
@@ -101,7 +101,8 @@ Schema in [`src/db/schema.ts`](src/db/schema.ts); migrations in [`drizzle/`](dri
 - **Bug icon** (chat header): the decision under each reply, plus the chat's total LLM cost.
 - **`/admin/leads`, `/admin/tickets`**: lists with learner details, links back to each chat, and **Mark resolved**.
 - **`/admin/nudges`**: who can be nudged and why not; nudges carry a **Nudge** label in the chat.
-- **Server log:** one `chat.turn` JSON line per message.
+- **`/admin/usage`**: LLM cost for the last 24 hours, 7 days and all time (turns, calls, failed calls, tokens, average per turn), split by step (understand / reply), model, bot action and day, plus the most expensive chats. Every number is a SQL sum over the stored `llm_calls`.
+- **Server log:** one `chat.turn` JSON line per message, including `turnCostUsd`.
 - **API:** `GET /api/conversations/:id/decisions`.
 
 The admin pages have no sign-in, on purpose, so reviewers can open them. A real deployment would protect them.
@@ -110,8 +111,8 @@ The admin pages have no sign-in, on purpose, so reviewers can open them. A real 
 
 | Command | What | Latest |
 |---|---|---|
-| `npm run test` | Unit tests: business rules, validation, nudge rules, OpenRouter client (fake fetch and clock), formatting | 179 passing |
-| `npm run test:db` | Real Postgres (`frontdesk_test`), each test in a rolled-back transaction: constraints, whole conversations and nudges through the service with a fake OpenRouter | 59 passing |
+| `npm run test` | Unit tests: business rules, validation, nudge rules, OpenRouter client (fake fetch and clock), formatting | 182 passing |
+| `npm run test:db` | Real Postgres (`frontdesk_test`), each test in a rolled-back transaction: constraints, whole conversations and nudges through the service with a fake OpenRouter | 63 passing |
 | `npm run eval` | **Real LLM**, single messages: intent, program, details, category, no guessed pronouns, replies to a nudge, no ticket without a problem (38 cases) | 100% (279/279 over 3 runs) |
 | `npm run eval:chat` | **Real LLM + test DB**, 23 scripted conversations (6 start with a nudge): per-turn action, final database state, and reply rules (no "enrolled" for sign-ups, real ticket ID quoted) | 23/23 chats, 53/53 turns |
 
@@ -161,9 +162,9 @@ Errors always look like `{ "error": { "code": "...", "message": "..." } }`, and 
 
 ```
 src/app/                 pages (chat, /admin) and thin API routes (validate → service → JSON)
-src/server/chat/         service.ts (use cases, transactions), bot.ts (one turn), decide.ts (rules), lead-details.ts (validation)
+src/server/chat/         service.ts (use cases, transactions), bot.ts (one turn), decide.ts (rules), lead-details.ts (validation), cards.ts (result cards)
 src/server/llm/          openrouter.ts (client), understanding.ts (schema), steps.ts (the two calls), prompts/*.vN.ts
-src/server/admin/        admin queries, resolve ticket
+src/server/admin/        admin queries, resolve ticket, usage.ts (cost report)
 src/server/nudges/       rules.ts (who can be nudged, the message), service.ts (send, list, mark replied)
 src/db/                  schema.ts, seed.ts      drizzle/  SQL migrations
 src/components/          chat UI, admin tables, shadcn/ui

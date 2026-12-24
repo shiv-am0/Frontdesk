@@ -86,3 +86,28 @@ export type NudgeCandidateRow = {
   /** Their chat, if they have one. */
   conversationId: string | null;
 };
+
+/** LLM spend over a period. Turns include fallback turns that made no LLM call. */
+export type UsageTotals = {
+  turns: number;
+  calls: number;
+  failedCalls: number;
+  promptTokens: number;
+  completionTokens: number;
+  costUsd: number;
+  /** costUsd / turns; null when there were no turns. */
+  avgCostPerTurnUsd: number | null;
+};
+
+export type UsageGroup = { key: string; calls: number; tokens: number; costUsd: number };
+
+/** "Where is the money going?": the /admin/usage page. Costs are what OpenRouter reported. */
+export type UsageReport = {
+  windows: Array<{ label: string; totals: UsageTotals }>;
+  byPurpose: UsageGroup[];
+  byModel: UsageGroup[];
+  byAction: Array<{ action: string; turns: number; costUsd: number; avgCostUsd: number }>;
+  /** Last 14 days, IST, oldest first; days with no turns are included as zeros. */
+  byDay: Array<{ day: string; turns: number; costUsd: number }>;
+  topChats: Array<{ conversationId: string; fullName: string | null; phone: string; turns: number; costUsd: number }>;
+};

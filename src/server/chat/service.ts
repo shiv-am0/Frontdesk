@@ -22,6 +22,7 @@ import type {
   ChatMessage,
   ContactSummary,
   ConversationDetail,
+  MessageCard,
   ConversationSummary,
   SendMessageResult,
 } from "@/lib/chat/contracts";
@@ -30,6 +31,7 @@ import { NotFoundError, ValidationError } from "@/server/errors";
 import { markNudgeReplied } from "@/server/nudges/service";
 import type { ApplyEffects, TurnRunner } from "./bot";
 import { NOTHING_APPLIED, type AppliedEffects, type TicketEffect, type TurnEffects } from "./decide";
+import { loadCards } from "./cards";
 import type { LeadField } from "./lead-details";
 import type { TurnContext } from "./turn-context";
 
@@ -37,13 +39,14 @@ import type { TurnContext } from "./turn-context";
 
 type MessageRow = typeof messages.$inferSelect;
 
-function toChatMessage(row: MessageRow, nudge = false): ChatMessage {
+function toChatMessage(row: MessageRow, extra: { nudge?: boolean; card?: MessageCard | null } = {}): ChatMessage {
   return {
     id: row.id,
     role: row.role,
     content: row.content,
     createdAt: row.createdAt.toISOString(),
-    nudge,
+    nudge: extra.nudge ?? false,
+    card: extra.card ?? null,
   };
 }
 
@@ -193,16 +196,27 @@ export async function getConversation(
   if (!row) throw new NotFoundError("Conversation");
 
   const messageRows = await db
-    .select({ message: messages, nudgeId: nudges.id })
+    .select({ message: messages, nudgeId: nudges.id, effects: botDecisions.effects })
     .from(messages)
     .leftJoin(nudges, eq(nudges.messageId, messages.id))
+    // A bot reply's decision says what it changed (for its card).
+    .leftJoin(botDecisions, eq(botDecisions.replyMessageId, messages.id))
     .where(eq(messages.conversationId, conversationId))
     .orderBy(messages.seq);
+
+  const cards = await loadCards(
+    db,
+    messageRows.flatMap((r) =>
+      r.effects ? [{ replyMessageId: r.message.id, effects: r.effects as Partial<AppliedEffects> }] : [],
+    ),
+  );
 
   return {
     id: row.id,
     contact: toContactSummary(row),
-    messages: messageRows.map((r) => toChatMessage(r.message, r.nudgeId !== null)),
+    messages: messageRows.map((r) =>
+      toChatMessage(r.message, { nudge: r.nudgeId !== null, card: cards.get(r.message.id) }),
+    ),
   };
 }
 
@@ -301,9 +315,10 @@ export async function sendMessage(
       .set({ updatedAt: new Date() })
       .where(eq(conversations.id, conversationId));
 
+    const cards = await loadCards(tx, [{ replyMessageId: botRow.id, effects: applied ?? NOTHING_APPLIED }]);
     return {
       userMessage: toChatMessage(userRow),
-      botMessage: toChatMessage(botRow),
+      botMessage: toChatMessage(botRow, { card: cards.get(botRow.id) }),
       duplicate: false,
       // The person as they are now: a new name, sign-up or ticket shows at once.
       contact: await loadContactSummary(tx, conversation.contactId),
@@ -549,7 +564,7 @@ async function replayTurn(
 ): Promise<SendMessageResult> {
   const reply = alias(messages, "reply");
   const [row] = await db
-    .select({ user: messages, bot: reply })
+    .select({ user: messages, bot: reply, effects: botDecisions.effects })
     .from(messages)
     .innerJoin(botDecisions, eq(botDecisions.messageId, messages.id))
     .innerJoin(reply, eq(reply.id, botDecisions.replyMessageId))
@@ -563,9 +578,13 @@ async function replayTurn(
     // Can't happen while message + reply are written in one transaction.
     throw new Error(`Stored turn for client message ${clientMessageId} has no reply`);
   }
+  // The same card the original reply had, so a retried send looks identical.
+  const cards = await loadCards(db, [
+    { replyMessageId: row.bot.id, effects: row.effects as Partial<AppliedEffects> },
+  ]);
   return {
     userMessage: toChatMessage(row.user),
-    botMessage: toChatMessage(row.bot),
+    botMessage: toChatMessage(row.bot, { card: cards.get(row.bot.id) }),
     duplicate: true,
     contact: await loadContactSummary(db, contactId),
   };
