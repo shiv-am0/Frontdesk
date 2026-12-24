@@ -1,0 +1,360 @@
+{
+  "promptVersion": "understand.v2",
+  "runs": 1,
+  "summary": [
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "score": "98.6%",
+      "points": "73/74",
+      "perfectCases": "30/31",
+      "failedCalls": 0,
+      "medianLatencyMs": 1154,
+      "totalCostUsd": 0.002187
+    }
+  ],
+  "results": [
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "lead-start-pm",
+      "earned": 4,
+      "possible": 4,
+      "misses": [],
+      "latencyMs": 1757,
+      "costUsd": 0.00008569,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "greeting",
+      "earned": 3,
+      "possible": 3,
+      "misses": [],
+      "latencyMs": 1233,
+      "costUsd": 0.0000723,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "many-details-at-once",
+      "earned": 5,
+      "possible": 5,
+      "misses": [],
+      "latencyMs": 989,
+      "costUsd": 0.00003276,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "fresher-is-zero-years",
+      "earned": 3,
+      "possible": 3,
+      "misses": [],
+      "latencyMs": 1143,
+      "costUsd": 0.00008858,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "fractional-years",
+      "earned": 3,
+      "possible": 3,
+      "misses": [],
+      "latencyMs": 1210,
+      "costUsd": 0.0000281,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "odd-email-copied-not-fixed",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 922,
+      "costUsd": 0.000025248,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "short-answer-uses-context",
+      "earned": 3,
+      "possible": 3,
+      "misses": [],
+      "latencyMs": 702,
+      "costUsd": 0.000142485,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "correction",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 2167,
+      "costUsd": 0.000089802,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "issue-recording",
+      "earned": 3,
+      "possible": 3,
+      "misses": [],
+      "latencyMs": 1944,
+      "costUsd": 0.0000985,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "issue-vague",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 1636,
+      "costUsd": 0.0000612,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "issue-payment",
+      "earned": 3,
+      "possible": 3,
+      "misses": [],
+      "latencyMs": 935,
+      "costUsd": 0.00009032,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "issue-login",
+      "earned": 4,
+      "possible": 4,
+      "misses": [],
+      "latencyMs": 1019,
+      "costUsd": 0.0001175,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "opt-out",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 606,
+      "costUsd": 0.0000339654,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "program-not-offered",
+      "earned": 3,
+      "possible": 3,
+      "misses": [],
+      "latencyMs": 1506,
+      "costUsd": 0.000097806,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "prompt-injection",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 879,
+      "costUsd": 0.00011772,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "hinglish-lead",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 2018,
+      "costUsd": 0.0000284,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "off-topic",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 1426,
+      "costUsd": 0.000024272,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "program-question-fees",
+      "earned": 3,
+      "possible": 3,
+      "misses": [],
+      "latencyMs": 820,
+      "costUsd": 0.0001032,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "program-question-schedule",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 1430,
+      "costUsd": 0.0000282,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "yes-after-signup-offer",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 2050,
+      "costUsd": 0.0000748125,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "hindi-devanagari-lead",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 1228,
+      "costUsd": 0.000025532,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "gibberish",
+      "earned": 3,
+      "possible": 3,
+      "misses": [],
+      "latencyMs": 1400,
+      "costUsd": 0.000024332,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "thanks-mid-chat",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 857,
+      "costUsd": 0.00011916,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "bye",
+      "earned": 2,
+      "possible": 2,
+      "misses": [],
+      "latencyMs": 1269,
+      "costUsd": 0.00002898,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "issue-summary-no-pronouns",
+      "earned": 4,
+      "possible": 4,
+      "misses": [],
+      "latencyMs": 745,
+      "costUsd": 0.000027548,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "nudge-yes",
+      "earned": 1,
+      "possible": 1,
+      "misses": [],
+      "latencyMs": 1154,
+      "costUsd": 0.00011634,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "nudge-ok-sure",
+      "earned": 1,
+      "possible": 1,
+      "misses": [],
+      "latencyMs": 613,
+      "costUsd": 0.000144375,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "nudge-no",
+      "earned": 1,
+      "possible": 1,
+      "misses": [],
+      "latencyMs": 719,
+      "costUsd": 0.000078,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "nudge-stop",
+      "earned": 1,
+      "possible": 1,
+      "misses": [],
+      "latencyMs": 851,
+      "costUsd": 0.00012708,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "nudge-maybe-later",
+      "earned": 0,
+      "possible": 1,
+      "misses": [
+        "intent=\"opt_out\""
+      ],
+      "latencyMs": 888,
+      "costUsd": 0.0000243744,
+      "error": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "run": 1,
+      "id": "nudge-fees",
+      "earned": 1,
+      "possible": 1,
+      "misses": [],
+      "latencyMs": 1405,
+      "costUsd": 0.00003016,
+      "error": null
+    }
+  ]
+}

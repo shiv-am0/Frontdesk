@@ -3,6 +3,7 @@
  * bot turn. Shared by the server queries, the API route and the UI.
  */
 import type { AppliedEffects } from "@/server/chat/decide";
+import type { NudgeStatus } from "@/server/nudges/rules";
 
 export type LeadRow = {
   id: string;
@@ -68,3 +69,20 @@ export type DecisionTrace = {
 
 /** Lists show the newest rows only; the page says so. */
 export const ADMIN_LIST_LIMIT = 200;
+
+/** A past contact (not an enrolled learner) on the Nudges page. */
+export type NudgeCandidateRow = {
+  contactId: string;
+  phone: string;
+  fullName: string | null;
+  /** Program they last showed interest in. */
+  interestedProgram: string | null;
+  /** How many of the 4 lead details (name, email, experience, role) we already have. */
+  detailsKnown: number;
+  /** Enrolled learners are never listed, so never "enrolled". */
+  status: Exclude<NudgeStatus, "enrolled">;
+  /** When the latest nudge was sent, if ever. */
+  lastNudgedAt: string | null;
+  /** Their chat, if they have one. */
+  conversationId: string | null;
+};

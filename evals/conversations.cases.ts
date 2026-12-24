@@ -22,6 +22,8 @@ export type ChatCase = {
     interestedIn?: ProgramSlug;
     enrolledIn?: { program: ProgramSlug; cohort: string };
   };
+  /** An admin nudges them before the first turn (Slice 9). Needs `contact.interestedIn`. */
+  nudged?: boolean;
   turns: Array<{ say: string; expect: string | string[] }>;
   final?: {
     /** Exactly these leads, in creation order. */
@@ -215,5 +217,64 @@ export const CHAT_CASES: ChatCase[] = [
       { say: "thanks!", expect: "greet" },
     ],
     final: { leads: [], tickets: [] },
+  },
+  // ---------- Slice 9: replies to an outbound nudge ----------
+  {
+    id: "nudge-yes-reuses-name",
+    contact: { fullName: "Riya Patel", interestedIn: "data-analytics" },
+    nudged: true,
+    turns: [
+      { say: "yes", expect: "ask_lead_details" },
+      { say: "riya.patel@gmail.com, 2 years", expect: "ask_lead_details" },
+      { say: "Data analyst at Flipkart", expect: "create_lead" },
+    ],
+    final: { leads: [{ program: "data-analytics", fullName: "Riya Patel", yearsExperience: 2 }], optedOut: false },
+  },
+  {
+    id: "nudge-yes-all-known",
+    contact: {
+      fullName: "Ishaan Mehta",
+      email: "ishaan.mehta@example.com",
+      yearsExperience: 2,
+      currentPosition: "QA Engineer at Infosys",
+      interestedIn: "backend-engineering",
+    },
+    nudged: true,
+    turns: [{ say: "yes please", expect: "create_lead" }],
+    final: { leads: [{ program: "backend-engineering", fullName: "Ishaan Mehta", email: "ishaan.mehta@example.com" }] },
+  },
+  {
+    id: "nudge-sure-one-missing",
+    contact: { fullName: "Rohan Gupta", email: "rohan.gupta@example.com", yearsExperience: 0, interestedIn: "backend-engineering" },
+    nudged: true,
+    turns: [
+      { say: "sure", expect: "ask_lead_details" },
+      { say: "final year BTech student", expect: "create_lead" },
+    ],
+    final: { leads: [{ program: "backend-engineering", fullName: "Rohan Gupta", currentPosition: "student" }] },
+  },
+  {
+    id: "nudge-no",
+    contact: { interestedIn: "product-management" },
+    nudged: true,
+    turns: [{ say: "no", expect: "opt_out" }],
+    final: { optedOut: true, leads: [] },
+  },
+  {
+    id: "nudge-maybe-later",
+    contact: { fullName: "Asha Rao", interestedIn: "product-management" },
+    nudged: true,
+    turns: [{ say: "not right now, maybe next month", expect: ["greet", "steer_back"] }],
+    final: { optedOut: false, leads: [] },
+  },
+  {
+    id: "nudge-switch-program",
+    contact: { fullName: "Meera Kapoor", interestedIn: "data-analytics" },
+    nudged: true,
+    turns: [
+      { say: "yes, but for backend engineering instead", expect: "ask_lead_details" },
+      { say: "meera.k@gmail.com, 4 years, Java developer at TCS", expect: "create_lead" },
+    ],
+    final: { leads: [{ program: "backend-engineering", fullName: "Meera Kapoor", yearsExperience: 4 }] },
   },
 ];

@@ -24,3 +24,10 @@ export class ValidationError extends AppError {
     super(400, "invalid_request", message);
   }
 }
+
+/** The request is valid but the current state doesn't allow it (e.g. nudging someone who opted out). */
+export class ConflictError extends AppError {
+  constructor(message: string) {
+    super(409, "conflict", message);
+  }
+}

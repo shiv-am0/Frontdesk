@@ -44,6 +44,8 @@ export type ChatMessage = {
   role: "user" | "bot";
   content: string;
   createdAt: string; // ISO 8601
+  /** A bot message an admin sent as an outbound nudge, not a reply. */
+  nudge: boolean;
 };
 
 export type ConversationSummary = {

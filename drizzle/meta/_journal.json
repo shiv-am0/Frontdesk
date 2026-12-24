@@ -43,6 +43,13 @@
       "when": 1798106334600,
       "tag": "0005_tickets_unique_while_open",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798142235703,
+      "tag": "0006_nudges",
+      "breakpoints": true
     }
   ]
 }

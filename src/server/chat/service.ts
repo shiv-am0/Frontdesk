@@ -14,6 +14,7 @@ import {
   leads,
   llmCalls,
   messages,
+  nudges,
   programs,
   tickets,
 } from "@/db/schema";
@@ -26,6 +27,7 @@ import type {
 } from "@/lib/chat/contracts";
 import { normalizePhone } from "@/lib/phone";
 import { NotFoundError, ValidationError } from "@/server/errors";
+import { markNudgeReplied } from "@/server/nudges/service";
 import type { ApplyEffects, TurnRunner } from "./bot";
 import { NOTHING_APPLIED, type AppliedEffects, type TicketEffect, type TurnEffects } from "./decide";
 import type { LeadField } from "./lead-details";
@@ -35,12 +37,13 @@ import type { TurnContext } from "./turn-context";
 
 type MessageRow = typeof messages.$inferSelect;
 
-function toChatMessage(row: MessageRow): ChatMessage {
+function toChatMessage(row: MessageRow, nudge = false): ChatMessage {
   return {
     id: row.id,
     role: row.role,
     content: row.content,
     createdAt: row.createdAt.toISOString(),
+    nudge,
   };
 }
 
@@ -190,12 +193,17 @@ export async function getConversation(
   if (!row) throw new NotFoundError("Conversation");
 
   const messageRows = await db
-    .select()
+    .select({ message: messages, nudgeId: nudges.id })
     .from(messages)
+    .leftJoin(nudges, eq(nudges.messageId, messages.id))
     .where(eq(messages.conversationId, conversationId))
     .orderBy(messages.seq);
 
-  return { id: row.id, contact: toContactSummary(row), messages: messageRows.map(toChatMessage) };
+  return {
+    id: row.id,
+    contact: toContactSummary(row),
+    messages: messageRows.map((r) => toChatMessage(r.message, r.nudgeId !== null)),
+  };
 }
 
 /** How many earlier messages the bot sees. Enough for context, bounded for cost. */
@@ -249,6 +257,9 @@ export async function sendMessage(
       .from(contacts)
       .where(eq(contacts.id, conversation.contactId))
       .for("update");
+
+    // Any message counts as a reply to an outstanding nudge, so the admin can nudge again later.
+    await markNudgeReplied(tx, conversation.contactId);
 
     const context = await loadTurnContext(tx, conversation.contactId, conversationId, userRow);
 

@@ -128,6 +128,7 @@ export function ChatPanel({ conversationId, onActivity }: Props) {
       role: "user",
       content: text,
       createdAt: new Date().toISOString(),
+      nudge: false,
       status: "sending",
     };
     setDraft("");

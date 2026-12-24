@@ -9,6 +9,7 @@
  * - array: any one of the options is fine
  */
 import type { ContactFacts, HistoryItem } from "@/server/chat/turn-context";
+import { nudgeMessage } from "@/server/nudges/rules";
 
 export type Expected = string | number | null | boolean | Array<string | number | null>;
 
@@ -211,4 +212,41 @@ export const CASES: EvalCase[] = [
     latest: "My password reset link isn't working, I tried it three times already",
     expect: { intent: "issue_report", issue_category: "login", issue_is_vague: false, issue_summary_excludes: PRONOUNS },
   },
+  // ---------- Slice 9: replies to an outbound nudge ----------
+  ...nudgeReplies(),
 ];
+
+/** A past visitor replying to the nudge an admin sent them. "Forever" opt-out only on a clear no. */
+function nudgeReplies(): EvalCase[] {
+  const contact: Partial<ContactFacts> = {
+    fullName: "Riya Patel",
+    interestedProgram: { id: 2, slug: "data-analytics", name: "Data Analytics" },
+  };
+  const history: HistoryItem[] = [{ role: "bot", content: nudgeMessage("Riya Patel", "Data Analytics") }];
+  const replies: Array<[id: string, latest: string, intent: string | string[]]> = [
+    ["nudge-yes", "yes", "lead_interest"],
+    ["nudge-ok-sure", "ok sure", "lead_interest"],
+    ["nudge-no", "no", "opt_out"],
+    ["nudge-stop", "please stop messaging me", "opt_out"],
+    // Not a "no": we may ask again later, so this must not opt them out forever.
+    ["nudge-maybe-later", "not right now, maybe next month", ["other", "greeting"]],
+    ["nudge-fees", "what are the fees?", "program_question"],
+  ];
+  return [
+    ...replies.map(([id, latest, intent]) => ({ id, latest, history, contact, expect: { intent } })),
+    {
+      // A "no" to "any corrections?" right after signing up must not opt them out forever.
+      id: "no-to-corrections",
+      latest: "no",
+      contact,
+      history: [
+        {
+          role: "bot",
+          content:
+            "You're signed up for Data Analytics, Riya! We have: email riya@gmail.com, 2 years of experience, current role Analyst. Reply if anything needs correcting.",
+        },
+      ],
+      expect: { intent: ["greeting", "other"] },
+    },
+  ];
+}

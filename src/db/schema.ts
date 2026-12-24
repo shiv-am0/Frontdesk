@@ -272,3 +272,39 @@ export const tickets = pgTable(
     index("tickets_contact_id_idx").on(t.contactId),
   ],
 );
+
+/**
+ * An outbound message an admin sent to a past contact, inviting them back to
+ * the program they were interested in. The nudge text itself is a bot message;
+ * this row says which message was a nudge and whether the person has replied.
+ */
+export const nudges = pgTable(
+  "nudges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    messageId: uuid("message_id")
+      .notNull()
+      .unique()
+      .references(() => messages.id),
+    programId: integer("program_id")
+      .notNull()
+      .references(() => programs.id),
+    // Set when the person next sends any message. Until then the nudge is "awaiting reply".
+    repliedAt: timestamp("replied_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // At most one unanswered nudge per person: a second click (or two admins at
+    // once) can't send another until they reply. Same idea as open tickets.
+    uniqueIndex("nudges_one_awaiting_per_contact_uq")
+      .on(t.contactId)
+      .where(sql`${t.repliedAt} IS NULL`),
+    index("nudges_conversation_id_idx").on(t.conversationId),
+  ],
+);

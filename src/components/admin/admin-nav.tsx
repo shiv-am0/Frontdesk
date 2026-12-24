@@ -8,9 +8,10 @@ import { Button } from "@/components/ui/button";
 const TABS = [
   { href: "/admin/leads", label: "Leads" },
   { href: "/admin/tickets", label: "Tickets" },
+  { href: "/admin/nudges", label: "Nudges" },
 ] as const;
 
-/** Leads | Tickets tabs. The admin routes are static, so usePathname needs no Suspense here. */
+/** Leads | Tickets | Nudges tabs. The admin routes are static, so usePathname needs no Suspense here. */
 export function AdminNav() {
   const pathname = usePathname();
   return (
