@@ -153,3 +153,20 @@ One entry per meaningful decision: date, decision, alternatives, reason.
 
 - **Decision:** `bot_decisions.effects` (jsonb, migration 0004): saved field names, leads updated, interested program, created lead id, opt-out applied. Field names and ids only; the values are already in `extracted`.
 - **Reason:** "What did this message change?" is answerable from one row, which the Slice 6 timeline needs.
+
+## 2026-12-24: Save first, then write the reply
+
+- **Decision:** A turn now runs understand -> decide -> apply the database changes -> reply. The service passes the runner an `applyEffects` callback (same transaction, callable once). Decisions that create a ticket carry a `{ticket}` placeholder that the bot replaces with the real ID (`TKT-1001`) before the reply LLM sees the instruction, and in the canned fallback reply too.
+- **Alternatives:** Reserve a ticket number before deciding (burns numbers on every turn); let the reply LLM copy a placeholder and patch its output (fragile).
+- **Reason:** The ticket number comes from the database, and the bot should only state facts that are already true. Still one transaction: if anything throws, nothing is saved. Fallback turns (no key, LLM down) never call `applyEffects`.
+
+## 2026-12-24: Ticket rules
+
+- **Decision:**
+  - Tickets only for enrolled learners; others are asked to message from their registered number or offered programs.
+  - Vague problem: ask one clarifying question. Still vague right after it: raise an Other ticket with the learner's own words (300-character cap).
+  - Same category already ticketed in this chat: update it, appending the new summary to `details`.
+  - A follow-up (`provide_details`, or vague "still not working") with an existing ticket goes to the latest ticket, even if the LLM picked another category.
+  - A newly reported, different problem opens a second ticket.
+- **Reason:** Follow-up sentences often get a different category from the first message, so category alone would create near-duplicates. "Asked already?" is the previous decision's action, read from `bot_decisions`, so no extra state is stored.
+- **Known limit:** "Still not working" after two different problems goes to the most recent ticket.

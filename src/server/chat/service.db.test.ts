@@ -3,13 +3,13 @@ import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import type { DbExecutor } from "@/db";
-import { botDecisions, contacts, leads, llmCalls, messages, programs } from "@/db/schema";
+import { botDecisions, contacts, leads, llmCalls, messages, programs, tickets } from "@/db/schema";
 import { NotFoundError, ValidationError } from "@/server/errors";
 import type { Understanding } from "@/server/llm/understanding";
 import { randomPhone, withRollback } from "@/test/db";
-import { answer, fakeOpenRouter } from "@/test/fake-openrouter";
+import { answer, failure, fakeOpenRouter } from "@/test/fake-openrouter";
 import { createTurnRunner, type BotTurn, type TurnRunner } from "./bot";
-import { NO_EFFECTS } from "./decide";
+import { NO_EFFECTS, NOTHING_APPLIED } from "./decide";
 import { getConversation, listConversations, sendMessage, startConversation } from "./service";
 import type { TurnContext } from "./turn-context";
 
@@ -18,7 +18,7 @@ const echoRunner: TurnRunner = async (ctx) => ({
   reply: `You said: "${ctx.latest}"`,
   decision: { intent: null, action: "echo", extracted: {}, error: null },
   llmCalls: [],
-  effects: NO_EFFECTS,
+  applied: NOTHING_APPLIED,
 });
 
 function send(
@@ -195,9 +195,9 @@ describe("sendMessage: bot turn wiring", () => {
       await send(db, chat.id, { clientMessageId: randomUUID(), text: "first" });
 
       let seen: TurnContext | undefined;
-      const capture: TurnRunner = async (ctx) => {
+      const capture: TurnRunner = async (ctx, apply) => {
         seen = ctx;
-        return echoRunner(ctx);
+        return echoRunner(ctx, apply);
       };
       await send(db, chat.id, { clientMessageId: randomUUID(), text: "second" }, capture);
 
@@ -233,8 +233,8 @@ describe("sendMessage: bot turn wiring", () => {
         errorMessage: null,
         rawOutput: '{"intent":"greeting"}',
       };
-      const withCalls: TurnRunner = async (ctx) => ({
-        ...(await echoRunner(ctx)),
+      const withCalls: TurnRunner = async (ctx, apply) => ({
+        ...(await echoRunner(ctx, apply)),
         decision: { intent: "greeting", action: "greet", extracted: { intent: "greeting" }, error: null },
         llmCalls: [call, { ...call, purpose: "reply", promptVersion: "reply.v1", rawOutput: "Hi!" }],
       });
@@ -257,9 +257,9 @@ describe("sendMessage: bot turn wiring", () => {
     withRollback(async (db) => {
       const phone = randomPhone();
       const chat = await startConversation(db, phone);
-      const optOut: TurnRunner = async (ctx) => ({
-        ...(await echoRunner(ctx)),
-        effects: { ...NO_EFFECTS, markNotInterested: true },
+      const optOut: TurnRunner = async (ctx, apply) => ({
+        ...(await echoRunner(ctx, apply)),
+        applied: await apply({ ...NO_EFFECTS, markNotInterested: true }),
       });
 
       await send(db, chat.id, { clientMessageId: randomUUID(), text: "stop messaging me" }, optOut);
@@ -300,7 +300,12 @@ const noDetails: Understanding["details"] = {
  */
 type Script = Partial<Omit<Understanding, "details">> & { details?: Partial<Understanding["details"]> };
 
-function scripted(u: Script): TurnRunner {
+function scripted(u: Script, replies: Response[] = [answer("ok")]) {
+  return scriptedWithRequests(u, replies).run;
+}
+
+/** Same, plus the request bodies sent to the fake OpenRouter. */
+function scriptedWithRequests(u: Script, replies: Response[] = [answer("ok")]) {
   const understanding: Understanding = {
     intent: "provide_details",
     program_slug: null,
@@ -309,10 +314,9 @@ function scripted(u: Script): TurnRunner {
     ...u,
     details: { ...noDetails, ...u.details },
   };
-  return createTurnRunner(
-    { apiKey: "sk-or-v1-test", model: "test/model" },
-    fakeOpenRouter([answer(JSON.stringify(understanding)), answer("ok")]),
-  );
+  const openRouter = fakeOpenRouter([answer(JSON.stringify(understanding)), ...replies]);
+  const run: TurnRunner = createTurnRunner({ apiKey: "sk-or-v1-test", model: "test/model" }, openRouter);
+  return { run, requests: openRouter.requests };
 }
 
 async function newProgram(db: DbExecutor) {
@@ -367,6 +371,7 @@ describe("lead flow", () => {
         interestedProgramId: program.id,
         leadId: rows[0].id,
         markedNotInterested: false,
+        ticket: null,
       });
     }));
 
@@ -462,5 +467,114 @@ describe("lead flow", () => {
       const [contact] = await db.select().from(contacts).where(eq(contacts.phone, phone));
       expect(contact.fullName).toBeNull();
       expect((await decisionsOf(db, chat.id))[0].effects).toMatchObject({ savedFields: [], leadId: null });
+    }));
+});
+
+// ---------- ticket flow ----------
+
+/** An enrolled learner with an open chat. */
+async function learnerChat(db: DbExecutor) {
+  const program = await newProgram(db);
+  const phone = randomPhone();
+  const [contact] = await db
+    .insert(contacts)
+    .values({ phone, fullName: "Aarav Sharma", enrolledProgramId: program.id, enrolledCohort: "Cohort 12" })
+    .returning();
+  const chat = await startConversation(db, phone);
+  return { contact, chat };
+}
+
+const problem = (summary: string | null, category: "login" | "payment" | "recording" | "other" | null, intent: Understanding["intent"] = "issue_report"): Script => ({
+  intent,
+  issue: { summary, category, is_vague: summary === null },
+});
+
+const ticketsOf = (db: DbExecutor, conversationId: string) =>
+  db.select().from(tickets).where(eq(tickets.conversationId, conversationId)).orderBy(tickets.ticketNumber);
+
+describe("ticket flow", () => {
+  it("raises a ticket and tells the reply LLM its real ID", () =>
+    withRollback(async (db) => {
+      const { contact, chat } = await learnerChat(db);
+      const { run, requests } = scriptedWithRequests(problem("Learner's login OTP never arrives", "login"));
+
+      await send(db, chat.id, { clientMessageId: randomUUID(), text: "can't log in, OTP never comes" }, run);
+
+      const rows = await ticketsOf(db, chat.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        contactId: contact.id,
+        category: "login",
+        summary: "Learner's login OTP never arrives",
+        details: "",
+        status: "open",
+      });
+      expect(rows[0].ticketNumber).toBeGreaterThanOrEqual(1001);
+      expect(requests[1].messages.at(-1)?.content).toContain(`TKT-${rows[0].ticketNumber}`);
+      const [decision] = await decisionsOf(db, chat.id);
+      expect(decision).toMatchObject({
+        action: "create_ticket",
+        effects: { ticket: { number: rows[0].ticketNumber, created: true } },
+      });
+    }));
+
+  it("adds later context to the same ticket instead of creating another", () =>
+    withRollback(async (db) => {
+      const { chat } = await learnerChat(db);
+      await say(db, chat.id, problem("Learner's login OTP never arrives", "login"));
+      await say(db, chat.id, problem("Learner already tried resetting the password", "login", "provide_details"));
+      await say(db, chat.id, problem("Learner uses the Android app", "other", "provide_details"));
+
+      const rows = await ticketsOf(db, chat.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].details).toBe("Learner already tried resetting the password\nLearner uses the Android app");
+      expect((await decisionsOf(db, chat.id)).map((d) => d.action)).toEqual([
+        "create_ticket",
+        "update_ticket",
+        "update_ticket",
+      ]);
+    }));
+
+  it("opens a second ticket for a different problem", () =>
+    withRollback(async (db) => {
+      const { chat } = await learnerChat(db);
+      await say(db, chat.id, problem("Learner's login OTP never arrives", "login"));
+      await say(db, chat.id, problem("Yesterday's recording is missing", "recording"));
+
+      expect((await ticketsOf(db, chat.id)).map((t) => t.category)).toEqual(["login", "recording"]);
+    }));
+
+  it("asks once when vague, then raises an 'other' ticket if it's still vague", () =>
+    withRollback(async (db) => {
+      const { chat } = await learnerChat(db);
+      await say(db, chat.id, problem(null, null));
+      expect(await ticketsOf(db, chat.id)).toEqual([]);
+
+      await send(db, chat.id, { clientMessageId: randomUUID(), text: "idk it just doesn't work" }, scripted(problem(null, null)));
+
+      const rows = await ticketsOf(db, chat.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ category: "other", details: 'Learner wrote: "idk it just doesn\'t work"' });
+      expect((await decisionsOf(db, chat.id)).map((d) => d.action)).toEqual(["ask_issue_clarification", "create_ticket"]);
+    }));
+
+  it("does not raise a ticket for someone who isn't enrolled", () =>
+    withRollback(async (db) => {
+      const chat = await startConversation(db, randomPhone());
+      await say(db, chat.id, problem("Payment failed twice", "payment"));
+
+      expect(await ticketsOf(db, chat.id)).toEqual([]);
+      expect((await decisionsOf(db, chat.id))[0].action).toBe("issue_not_learner");
+    }));
+
+  it("puts the real ticket ID in the canned reply when the reply LLM fails", () =>
+    withRollback(async (db) => {
+      const { chat } = await learnerChat(db);
+      const run = scripted(problem("Learner's payment failed", "payment"), [failure(503), failure(503)]);
+
+      const result = await send(db, chat.id, { clientMessageId: randomUUID(), text: "payment failed" }, run);
+
+      const [ticket] = await ticketsOf(db, chat.id);
+      expect(result.botMessage.content).toContain(`TKT-${ticket.ticketNumber}`);
     }));
 });

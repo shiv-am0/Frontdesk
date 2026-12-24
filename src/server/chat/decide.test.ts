@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Understanding } from "@/server/llm/understanding";
-import { decide, NO_EFFECTS } from "./decide";
+import { decide, NO_EFFECTS, TICKET_TOKEN, type ChatFacts } from "./decide";
 import type { ContactFacts } from "./turn-context";
 
 const pm = { id: 1, slug: "product-management", name: "Product Management" };
@@ -85,39 +85,6 @@ describe("decide", () => {
     expect(d.action).toBe("program_not_offered");
   });
 
-  it("asks one clarifying question for a vague issue", () => {
-    const d = decide(
-      understanding({ intent: "issue_report", issue: { summary: null, category: null, is_vague: true } }),
-      learner,
-      programs,
-    );
-    expect(d.action).toBe("ask_issue_clarification");
-  });
-
-  it("notes a clear issue", () => {
-    const d = decide(
-      understanding({
-        intent: "issue_report",
-        issue: { summary: "Cannot see yesterday's recording", category: "recording", is_vague: false },
-      }),
-      learner,
-      programs,
-    );
-    expect(d.action).toBe("issue_noted");
-    expect(d.instruction).toContain("Cannot see yesterday's recording");
-  });
-
-  it("treats extra details about a problem as part of the issue, not a lead", () => {
-    const d = decide(
-      understanding({
-        intent: "provide_details",
-        issue: { summary: "Login OTP never arrives", category: "login", is_vague: false },
-      }),
-      learner,
-      programs,
-    );
-    expect(d.action).toBe("issue_noted");
-  });
 });
 
 const interest = (overrides: Partial<Understanding> = {}) =>
@@ -136,6 +103,7 @@ describe("decide: lead flow", () => {
       saveDetails: {},
       interestedProgramId: pm.id,
       createLeadProgramId: null,
+      ticket: null,
     });
   });
 
@@ -266,5 +234,104 @@ describe("decide: lead flow", () => {
   it("ignores a typed phone number", () => {
     const d = decide(details({ phone: "+91 99999 00000" }), { ...visitor, interestedProgram: pm }, programs);
     expect(d.effects.saveDetails).toEqual({});
+  });
+});
+
+describe("decide: tickets", () => {
+  const issue = (summary: string | null, category: Understanding["issue"]["category"], intent: Understanding["intent"] = "issue_report") =>
+    understanding({ intent, issue: { summary, category, is_vague: summary === null } });
+  const chat = (overrides: Partial<ChatFacts> = {}): ChatFacts => ({
+    latest: "it's not working",
+    tickets: [],
+    lastAction: null,
+    ...overrides,
+  });
+
+  it("doesn't raise tickets for people who aren't enrolled", () => {
+    const d = decide(issue("Payment failed twice", "payment"), visitor, programs, chat());
+    expect(d.action).toBe("issue_not_learner");
+    expect(d.effects).toEqual(NO_EFFECTS);
+  });
+
+  it("asks one clarifying question for a vague issue", () => {
+    const d = decide(issue(null, null), learner, programs, chat());
+    expect(d.action).toBe("ask_issue_clarification");
+    expect(d.effects.ticket).toBeNull();
+  });
+
+  it("raises an 'other' ticket when it's still vague after the clarifying question", () => {
+    const d = decide(issue(null, null), learner, programs, chat({ lastAction: "ask_issue_clarification", latest: "idk, it just doesn't work" }));
+    expect(d.action).toBe("create_ticket");
+    expect(d.effects.ticket).toEqual({
+      kind: "create",
+      category: "other",
+      summary: "Learner reported a problem but couldn't describe it",
+      details: 'Learner wrote: "idk, it just doesn\'t work"',
+    });
+  });
+
+  it("raises a ticket with the ID placeholder for a clear problem", () => {
+    const d = decide(issue("Learner's login OTP never arrives", "login"), learner, programs, chat());
+    expect(d.action).toBe("create_ticket");
+    expect(d.effects.ticket).toEqual({ kind: "create", category: "login", summary: "Learner's login OTP never arrives", details: "" });
+    expect(d.instruction).toContain(`support ticket ${TICKET_TOKEN} (category: Login)`);
+    expect(d.fallbackReply).toContain(TICKET_TOKEN);
+  });
+
+  it("uses category 'other' when the LLM gave none", () => {
+    const d = decide(issue("Certificate has a typo", null), learner, programs, chat());
+    expect(d.effects.ticket).toMatchObject({ kind: "create", category: "other" });
+  });
+
+  it("updates the ticket of the same category instead of creating another", () => {
+    const d = decide(
+      issue("Learner reset the password but still can't log in", "login"),
+      learner,
+      programs,
+      chat({ tickets: [{ number: 1001, category: "login" }] }),
+    );
+    expect(d.action).toBe("update_ticket");
+    expect(d.effects.ticket).toEqual({
+      kind: "update",
+      ticketNumber: 1001,
+      note: "Learner reset the password but still can't log in",
+    });
+    expect(d.instruction).toContain("TKT-1001");
+  });
+
+  it("adds a follow-up detail to the latest ticket even if its category differs", () => {
+    const d = decide(
+      issue("Learner is using the Android app", "other", "provide_details"),
+      learner,
+      programs,
+      chat({ tickets: [{ number: 1001, category: "payment" }, { number: 1002, category: "login" }] }),
+    );
+    expect(d.effects.ticket).toMatchObject({ kind: "update", ticketNumber: 1002 });
+  });
+
+  it("opens a second ticket for a newly reported, different problem", () => {
+    const d = decide(
+      issue("Yesterday's session recording is missing", "recording"),
+      learner,
+      programs,
+      chat({ tickets: [{ number: 1001, category: "login" }] }),
+    );
+    expect(d.effects.ticket).toMatchObject({ kind: "create", category: "recording" });
+  });
+
+  it("adds a vague 'still not working' to the existing ticket instead of asking again", () => {
+    const d = decide(
+      issue(null, null),
+      learner,
+      programs,
+      chat({ latest: "still not working!!", tickets: [{ number: 1003, category: "login" }] }),
+    );
+    expect(d.effects.ticket).toEqual({ kind: "update", ticketNumber: 1003, note: 'Learner followed up: "still not working!!"' });
+  });
+
+  it("keeps a very long message short on the ticket", () => {
+    const d = decide(issue(null, null), learner, programs, chat({ lastAction: "ask_issue_clarification", latest: "x ".repeat(400) }));
+    const ticket = d.effects.ticket;
+    expect(ticket?.kind === "create" && ticket.details.length).toBeLessThanOrEqual(320);
   });
 });

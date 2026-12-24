@@ -18,6 +18,7 @@ export const INTENTS = [
 ] as const;
 
 export const ISSUE_CATEGORIES = ["login", "payment", "recording", "other"] as const;
+export type IssueCategory = (typeof ISSUE_CATEGORIES)[number];
 
 export const understandingSchema = z
   .object({

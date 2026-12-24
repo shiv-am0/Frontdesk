@@ -1,5 +1,9 @@
 /**
- * Runs one bot turn: understand (LLM) -> decide (code) -> reply (LLM).
+ * Runs one bot turn: understand (LLM) -> decide (code) -> apply the decided
+ * database changes (code, via the service) -> reply (LLM).
+ *
+ * Changes are applied before the reply so the reply can state what really
+ * happened (a new ticket's ID, a created lead).
  *
  * Never throws for LLM problems: missing key, bad key, no credits, rate
  * limits, timeouts and invalid output all end in a sensible reply plus a
@@ -12,7 +16,14 @@ import {
   type LlmCallRecord,
   type StepErrorCode,
 } from "@/server/llm/steps";
-import { decide, NO_EFFECTS, type TurnEffects } from "./decide";
+import {
+  decide,
+  NOTHING_APPLIED,
+  TICKET_TOKEN,
+  ticketRef,
+  type AppliedEffects,
+  type TurnEffects,
+} from "./decide";
 import type { TurnContext } from "./turn-context";
 
 export type BotTurn = {
@@ -24,10 +35,14 @@ export type BotTurn = {
     error: string | null;
   };
   llmCalls: LlmCallRecord[];
-  effects: TurnEffects;
+  /** What the turn changed in the database (nothing for fallback turns). */
+  applied: AppliedEffects;
 };
 
-export type TurnRunner = (ctx: TurnContext) => Promise<BotTurn>;
+/** Saves the decided changes in the turn's transaction. Provided by the chat service; call once. */
+export type ApplyEffects = (effects: TurnEffects) => Promise<AppliedEffects>;
+
+export type TurnRunner = (ctx: TurnContext, applyEffects: ApplyEffects) => Promise<BotTurn>;
 
 /** Whole turn must finish within this; the understand step gets the first part. */
 const TURN_BUDGET_MS = 40_000;
@@ -55,7 +70,7 @@ export function createTurnRunner(
 ): TurnRunner {
   const now = deps?.now ?? Date.now;
 
-  return async (ctx) => {
+  return async (ctx, applyEffects) => {
     if (!settings.apiKey) {
       return fallbackTurn("no_api_key", []);
     }
@@ -72,12 +87,20 @@ export function createTurnRunner(
       return fallbackTurn(understood.errorCode, [understood.call]);
     }
 
-    const decision = decide(understood.value, ctx.contact, ctx.programs);
-    const replied = await writeReply(ctx, decision.instruction, llm, turnDeadline, deps);
+    const decision = decide(understood.value, ctx.contact, ctx.programs, {
+      latest: ctx.latest,
+      tickets: ctx.tickets,
+      lastAction: ctx.lastAction,
+    });
+    const applied = await applyEffects(decision.effects);
+    const withTicket = (text: string) =>
+      text.replaceAll(TICKET_TOKEN, applied.ticket ? ticketRef(applied.ticket.number) : "your ticket");
+
+    const replied = await writeReply(ctx, withTicket(decision.instruction), llm, turnDeadline, deps);
 
     return {
       // If the reply call fails, the decided action still stands; only the wording is canned.
-      reply: replied.ok ? replied.value : decision.fallbackReply,
+      reply: replied.ok ? replied.value : withTicket(decision.fallbackReply),
       decision: {
         intent: understood.value.intent,
         action: decision.action,
@@ -85,7 +108,7 @@ export function createTurnRunner(
         error: replied.ok ? null : `reply_${replied.errorCode}`,
       },
       llmCalls: [understood.call, replied.call],
-      effects: decision.effects,
+      applied,
     };
   };
 }
@@ -95,6 +118,6 @@ function fallbackTurn(code: StepErrorCode | "no_api_key", llmCalls: LlmCallRecor
     reply: FALLBACK_REPLIES[code],
     decision: { intent: null, action: "fallback", extracted: {}, error: code },
     llmCalls,
-    effects: NO_EFFECTS,
+    applied: NOTHING_APPLIED,
   };
 }

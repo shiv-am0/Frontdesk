@@ -72,7 +72,7 @@ Each turn locks the conversation row so concurrent messages cannot race.
 | 2 ✅ | Chat UI + API with echo bot; phone entry; new conversation | can chat as different people |
 | 3 ✅ | OpenRouter client: BYOK, timeout, retry, zod validation, decision log, fallback | failures give a safe reply; decisions logged |
 | 4 ✅ | Lead flow + unit tests (mocked LLM) | complete leads, no duplicates |
-| 5 | Ticket flow + unit tests | ticket ID in reply; later context updates it |
+| 5 ✅ | Ticket flow + unit tests | ticket ID in reply; later context updates it |
 | 6 | Admin: leads, tickets, per-message decision timeline | any conversation debuggable |
 | 7 | Edge-case hardening + eval set (scripted conversations) | eval set passes on chosen model |
 | 8 | Deploy + README (setup, design, AI-agent workflow) | hosted link works with reviewer key |

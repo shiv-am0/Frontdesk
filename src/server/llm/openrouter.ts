@@ -147,7 +147,8 @@ export async function chatCompletion(
     lastFailure = outcome.failure;
     if (!lastFailure.retryable || attempts === MAX_ATTEMPTS) break;
 
-    const backoff = lastFailure.waitMs ?? BASE_BACKOFF_MS * 2 ** (attempts - 1) + Math.random() * 250;
+    // Whole milliseconds: latency_ms is an integer column, and timings are summed from these waits.
+    const backoff = lastFailure.waitMs ?? BASE_BACKOFF_MS * 2 ** (attempts - 1) + Math.round(Math.random() * 250);
     // Don't start a wait that would end after the deadline: fail now instead.
     if (deps.now() + backoff >= request.deadline) break;
     await deps.sleep(backoff);

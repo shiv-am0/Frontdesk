@@ -25,7 +25,7 @@ export async function POST(
     // Keep a reference to the turn so it can be logged after it is saved.
     let turn: BotTurn | undefined;
     const baseRunner = createTurnRunner(settings);
-    const runTurn: TurnRunner = async (context) => (turn = await baseRunner(context));
+    const runTurn: TurnRunner = async (context, apply) => (turn = await baseRunner(context, apply));
 
     const result = await sendMessage(getDb(), id.data, input, runTurn);
 
@@ -45,9 +45,10 @@ function logTurn(requestId: string, conversationId: string, keySource: string, t
       intent: turn.decision.intent,
       action: turn.decision.action,
       error: turn.decision.error,
-      // Field names only, never the values.
-      savedFields: Object.keys(turn.effects.saveDetails),
-      leadRequested: turn.effects.createLeadProgramId !== null,
+      // Field names and ids only, never the values.
+      savedFields: turn.applied.savedFields,
+      leadCreated: turn.applied.leadId !== null,
+      ticket: turn.applied.ticket,
       llmCalls: turn.llmCalls.map((call) => ({
         purpose: call.purpose,
         status: call.status,
