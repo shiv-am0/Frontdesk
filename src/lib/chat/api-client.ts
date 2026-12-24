@@ -2,6 +2,7 @@
  * Browser-side calls to the chat API. Turns every failure (network down,
  * 4xx, 5xx) into an ApiError with a message that is safe to show the user.
  */
+import type { DecisionTrace } from "@/lib/admin/contracts";
 import { getStoredKey } from "./byok-store";
 import {
   OPENROUTER_KEY_HEADER,
@@ -77,6 +78,13 @@ export const chatApi = {
       body: JSON.stringify(input),
       headers: keyHeader(getStoredKey()),
     });
+  },
+
+  async listDecisions(id: string): Promise<DecisionTrace[]> {
+    const data = await request<{ decisions: DecisionTrace[] }>(
+      `/api/conversations/${encodeURIComponent(id)}/decisions`,
+    );
+    return data.decisions;
   },
 
   llmStatus(): Promise<LlmStatus> {

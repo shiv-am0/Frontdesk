@@ -51,6 +51,13 @@ Try it with seed data: `+919800000001` (Aarav), `+919800000002` (Meera) and `+91
 
 Every turn is logged: `bot_decisions` (intent, extracted details, action, error, and `effects`: what it changed in the database, e.g. a created lead or ticket) and `llm_calls` (model, latency, tokens, cost, raw output). If the LLM is unreachable, the key is missing or wrong, or the output is invalid, the person still gets a sensible reply and the reason is logged.
 
+## Seeing what the bot did
+
+- **Why did the bot say that?** In any chat, click the **bug icon** (top right). Under each bot reply a line appears, e.g. `issue_report → create_ticket · TKT-1001 created · 2.6 s · $0.00022`. Click it to see what the LLM understood (validated JSON), what was saved, and each LLM call (prompt version, model, attempts, latency, tokens, cost, errors, raw output). The bar above the chat shows the chat's total LLM cost.
+- **Leads and tickets:** click the **list icon** in the sidebar, or open http://localhost:3000/admin/leads and http://localhost:3000/admin/tickets. Each row links back to its chat.
+
+The admin pages have no sign-in on purpose, so reviewers can open them; the hosted demo only holds test data that reviewers type in. A real deployment would put `/admin` and the decisions API behind sign-in.
+
 ## API
 
 | Method | Path | Body | Returns |
@@ -61,6 +68,7 @@ Every turn is logged: `bot_decisions` (intent, extracted details, action, error,
 | POST | `/api/conversations/:id/messages` | `{ "clientMessageId": "<uuid>", "text": "Hi" }` + optional header `x-openrouter-key` | `{ userMessage, botMessage, duplicate }`: 201 new, 200 if that `clientMessageId` was already handled |
 | GET | `/api/llm/status` | | `{ model, serverKeyConfigured }` (never the key) |
 | POST | `/api/llm/check-key` | header `x-openrouter-key` | `{ valid, ... }` from OpenRouter's key check |
+| GET | `/api/conversations/:id/decisions` | | `{ decisions }`: per bot reply, intent, action, error, extracted details, effects and every LLM call |
 
 Errors always look like `{ "error": { "code": "invalid_request", "message": "..." } }`, and every response has an `x-request-id` header that matches the server log.
 

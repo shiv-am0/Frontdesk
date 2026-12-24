@@ -6,6 +6,7 @@
  * service apply them (same transaction) BEFORE the reply is written, so the
  * reply can state facts that are already true, like a new ticket's ID.
  */
+import { ticketRef } from "@/lib/ticket-ref";
 import type { IssueCategory, Understanding } from "@/server/llm/understanding";
 import {
   FIELD_LABELS,
@@ -71,10 +72,6 @@ export const NOTHING_APPLIED: AppliedEffects = {
  */
 export const TICKET_TOKEN = "{ticket}";
 
-/** How a ticket is shown to people: TKT-1001. */
-export function ticketRef(ticketNumber: number): string {
-  return `TKT-${ticketNumber}`;
-}
 
 /** Facts about this conversation that the issue rules need. */
 export type ChatFacts = {
